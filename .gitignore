@@ -1,0 +1,11 @@
+# made again by Unreal or by Tools/package.ps1
+/Binaries/
+/Intermediate/
+/DerivedDataCache/
+/Saved/
+/Game/
+*.log
+*.lnk
+__pycache__/
+.vs/
+*.sln

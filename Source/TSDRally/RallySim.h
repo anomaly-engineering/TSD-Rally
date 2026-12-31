@@ -1,0 +1,99 @@
+// Runs the simulation at 1 kHz on its own thread: controls, car, scoring, telemetry, co-driver and sound input.
+#pragma once
+#include "CoreMinimal.h"
+#include "InputCoreTypes.h"
+#include "Rally/Public/Audio.h"
+#include "Rally/Public/Car.h"
+#include "Rally/Public/CoDriver.h"
+#include "Rally/Public/Input.h"
+#include "Rally/Public/Settings.h"
+#include "Rally/Public/Telemetry.h"
+#include <atomic>
+#include <future>
+#include <memory>
+#include <optional>
+#include <thread>
+
+enum class ERallyMode : uint8 { Menu, Run, Pause };
+
+/// Everything the picture needs of one moment. Copied under the lock, once a frame.
+struct FRallyView
+{
+	FVector Pos = FVector::ZeroVector, Fwd = FVector::ForwardVector, Up = FVector::UpVector, Vel = FVector::ZeroVector;
+	double Px = 0, Py = 0, Pz = 0, S = 0, D = 0; float Speed = 0, Rpm = 0, MaxRpm = 8000, Steer = 0, Throttle = 0, Brake = 0, Impact = 0, GLat = 0, GLon = 0, Boost = 0; int32 Gear = 1, Kind = 0, Style = 0, Livery = 0;
+	struct FWheel { float Spin = 0, Steer = 0, C = 0, X = 0, Z = 0, W = 0, Rho = 0; bool Ground = false; rally::Surf On = rally::Surf::Gravel; } Wheels[4];
+	float HubY = 0, Radius = 0.3f, LapTime = 0; double Late = 0, Points = 0; bool Timed = false, Finished = false;
+	rally::Damage Harm;
+};
+
+class FRallySim
+{
+public:
+	FRallySim();
+	~FRallySim();
+
+	/// window: native handle, needed for the wheel. TestPort above 0 keeps away from SimHub, the real wheel and the player's settings.
+	void Start(void* Window, int32 TestPort);
+	void Stop();
+
+	void Load(int32 Map, int32 Seed = 0);
+	void Restart();
+	/// Passes a key press on. False when it means nothing to the game.
+	bool Key(const FKey& K);
+	void SetKeys(const rally::KeyboardDriver::Keys& K);
+	void SetFocused(bool On);
+	FRallyView View();
+	void Shift(int32 Dir);
+	void Jump(double S);
+	/// For checking pictures: as if the right front corner had met a tree at this speed in m/s.
+	void Smash(float Speed);
+
+	rally::Settings Cfg;
+	std::atomic<ERallyMode> Mode{ ERallyMode::Menu };
+	std::atomic<bool> AutoDrive{ false };
+	std::shared_ptr<const rally::Stage> Stage;       // replaced on the game thread only
+	int32 Map = 0, Camera = 0; int32 Layout = 0;     // Layout counts up with every new road
+	FString Toast; double ToastAt = -100;
+	std::unique_ptr<rally::InputSystem> Input;
+	std::shared_ptr<rally::Audio> Sound;             // made by the sound component, which knows the sample rate
+	void MakeSound(int32 SampleRate);
+	void Say(const FString& What);
+
+	/// The menu and the pause screen: rows of choices, worked with the arrow keys, Enter or the mouse.
+	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
+	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; };
+	TArray<FRow> Rows() const;
+	int32 Row = 0; bool bQuit = false, bGarage = false;
+	void Rebuild();                                  // same road, other car or drivetrain
+	void Pick(int32 InRow, int32 Option);            // garage: sets a row straight to one of its options
+	void Press();                                    // does what the chosen row says
+	void Turn(int32 Dir);                            // changes the chosen row's value
+	/// Once a frame: a new road is only built when the choice has stood still for a moment.
+	void Poll();
+	bool Waiting() const { return LoadAt > 0; }
+
+	static const TCHAR* DriveNames[3];
+	static const TCHAR* StyleNames[5][3];
+	struct FLivery { const TCHAR* Name; FLinearColor A, B, C; float Pattern, Metal; }; static const FLivery Liveries[6];
+	static const int32 TypeOrder[5];                 // vehicle types in the order the garage shows them
+	static FString Clock(double T);
+
+private:
+	void Run();
+	rally::Controls ReadControls(float Dt);
+	void FeedSound();
+	void FillTelemetry(rally::TelemetryFrame& F, bool Paused) const;
+	std::shared_ptr<rally::Stage> Fetch(int32 Id);
+	void Ahead(int32 Id);
+	int32 NewSeed();
+	int32 NextMap = 0; double LoadAt = 0;
+
+	FCriticalSection Gate;                           // guards Car, Score and the fields below it
+	std::unique_ptr<rally::Car> Car; std::unique_ptr<rally::Tsd> Score;
+	double RunTime = 0, LapTime = 0; bool Finished = false; float AutoSteer = 0, Stuck = 0;
+	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
+	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false;
+	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Rally];
+	std::atomic<float> FfbRaw{ 0 }, FfbImpact{ 0 }, SteerNow{ 0 };
+	std::thread Thread; std::atomic<bool> Quit{ false }, TelOn{ true }; bool Testing = false; int32 Seeds = 0;
+};

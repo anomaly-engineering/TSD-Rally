@@ -1,0 +1,124 @@
+// The road: centreline, height, surfaces, bumps, trees, pace notes, and the average-speed scoring.
+#pragma once
+#include "Num.h"
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+namespace rally
+{
+enum class Surf : uint8_t { Gravel, Tarmac, Grass, Snow, Ice };
+enum class FK : uint8_t { Washboard, Potholes, Ridge, Stones, Jump, Cobbles, Joints, LooseGravel, Smooth, Ice };
+
+/// A stretch of road with a deliberate bump pattern. Side: -1 left half, 0 both, +1 right half.
+struct Feat { FK Kind; double S0, S1, Amp, Lam = 1; int Side = 0; std::string Name; };
+struct Note { double S; std::string Text; int Dir = 0, Severity = 0; double End = 0; };
+struct Contact { Surf Type = Surf::Gravel; double S = 0, D = 0; float Mu = 0, Px = 0, Py = 0, Slide = 0, Roll = 0; };
+struct Tree { float X, Y, Z, Scale; };
+struct Cast { double S; int Kmh; };
+struct Part { double S; Surf Road; std::string Name; };
+struct Seg { double Len, Ang; };
+
+class RALLYCORE_API Stage
+{
+public:
+    static constexpr double Cell = 4, JumpH = 0.70, JumpL = 1.6, MixLen = 1000;
+    static constexpr int Rally = 4, Lab = 4;
+
+    std::string Name, Blurb;
+    int N = 0;
+    std::vector<double> X, Z;
+    std::vector<float> Y, H, K, HW;                  // height, heading, curvature, half width
+    Surf Road = Surf::Gravel;
+    std::vector<Feat> Feats;
+    std::vector<Note> Notes;
+    std::vector<Tree> Trees;
+    double StartS = 12, FinishS = 0;
+    std::vector<Cast> Casts;
+    std::vector<double> Controls;
+    int Seed = 0, Pace = 0;
+    std::vector<Part> Parts;                         // empty unless the surface changes along the way
+    double GX = 0, GZ = 0;
+    int GW = 0, GH = 0;
+    std::vector<float> Base;                         // height of the land away from the road
+
+    bool Timed() const { return !Casts.empty(); }
+    bool Mixed() const { return !Parts.empty(); }
+    int CastAt(double s) const;
+    Surf RoadAt(double s, double d = 0) const;
+    /// The slipperier of the surfaces around s, for judging speed.
+    Surf LowRoad(double s) const;
+    /// How much of one surface shows at a place, 0 to 1, patch by patch.
+    double Share(Surf r, double s, double d, double soft = 0.1) const;
+    /// The same without patches: an even fade along each mixed stretch.
+    double Trend(Surf r, double s) const;
+    /// How icy the road is, 0 packed snow to 1 bare ice. Graphics and physics share it.
+    double IceAt(double s, double d) const;
+    const std::vector<int>& Near(double s) const;    // indices into Feats
+
+    void Locate(double x, double z, int& n, double& s, double& d, double& over) const;
+    double Height(double x, double z, Contact& c, bool fine = true) const;
+    double HeightSD(double s, double d, double x, double z, bool fine, double over = 0) const;
+    template <class F> void TreesNear(double x, double z, F&& f) const
+    {
+        for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++)
+        { auto it = treeHash.find(HashKey(x + a * 8, z + b * 8)); if (it != treeHash.end()) for (int i : it->second) f(Trees[i]); }
+    }
+    const std::string* FeatureAt(double s) const;
+
+    static double Noise(double x, double y, int seed = 0);
+    static double R01(int a, int b, int c = 0);
+    static const char* MapName(int id);
+    static const char* MapBlurb(int id);
+    /// 0 to 3 are rally stages with a new road for every seed, 4 is the haptics strip.
+    static std::unique_ptr<Stage> Make(int id, int seed, int pace = 0);
+
+private:
+    std::vector<int> nearest;
+    std::vector<std::vector<int>> featIdx;
+    std::unordered_map<int64_t, std::vector<int>> treeHash;
+
+    Stage(std::string name, std::string blurb, Surf road, const std::vector<Seg>& segs, float hw, const std::function<double(double)>& elev, std::vector<Feat> feats,
+          double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts);
+    double Into(int i, double s, double d, double soft) const;
+    void IndexFeats(); void BuildGrid(double hills); void BuildNotes(); void PlantTrees(double density);
+    double D2(int n, double x, double z) const { double a = X[n] - x, b = Z[n] - z; return a * a + b * b; }
+    double YAt(double s) const; double BaseAt(double x, double z) const; double Relief(double s, double d, double hw, bool fine) const;
+    static int64_t HashKey(double x, double z) { return (int64_t)(((uint64_t)(int64_t)std::floor(x / 8) << 32) ^ (uint32_t)(int)std::floor(z / 8)); }
+    static std::unique_ptr<Stage> Generate(int map, int seed, int pace);
+    static bool Clear(const std::vector<Seg>& segs);
+};
+
+/// How hard a run is. Times is against an easy cruise; Push is how much faster in the bends a tidy driver must be to keep up; Open is how wide the bends are drawn.
+struct Pace { const char* Name; double Times, Push, Open; };
+
+/// Time-Speed-Distance scoring: hidden controls compare your time with the perfect time, and every second early or late costs a point.
+class RALLYCORE_API Tsd
+{
+public:
+    static constexpr double Zero = 0.25, Most = 60;
+    static constexpr int Levels = 4;
+    static const Pace Paces[Levels];
+    struct Pass { double S, Late, Points; };
+    std::vector<Pass> Passed;
+    double Late = 0, Time = 0;
+    bool Practice = false, Auto = false;
+
+    explicit Tsd(const Stage& s);
+    double Points() const { double t = 0; for (auto& p : Passed) t += p.Points; return t; }
+    bool Done() const { return next >= (int)st.Controls.size(); }
+    double Ideal(double s) const;
+    static float Skill(int pace);
+    static double Score(double late);
+    /// Call every step. Returns true, and fills p, when a control was just passed.
+    bool Step(double s, double time, Pass& p);
+    /// The speed in m/s that brings a driver back to the perfect time from here.
+    double Cap(double s) const;
+    void Jump(double s, double time);
+    static void Lay(Stage& st, int seed, int pace);
+
+private:
+    const Stage& st; std::vector<double> ideal; double offset = 0; int next = 0;
+};
+}

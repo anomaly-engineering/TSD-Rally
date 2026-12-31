@@ -1,0 +1,38 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Garage export</title><pre id="log">working</pre>
+<script type="module">
+// Turns the generated vehicles into .glb files, door lettering and a list of facts for Unreal. Open export.html?only=0,2 for some types only.
+import { TYPES, LIVERIES, buildVehicle, decal } from './garage.js';
+const log = t => document.getElementById('log').textContent += '\n' + t;
+const send = async (name, body) => { const r = await fetch('/put/' + name, { method: 'POST', body }); if (!r.ok) throw new Error(name + ' ' + r.status); };
+// Part data: position, normal, colour, (roughness, metal, id). UE = (-z, x, y); the importer takes (x, y, z) to (x, z, y).
+function glb(parts, cut) {
+  const bin = []; let len = 0; const views = [], acc = [], meshes = [], nodes = [], mats = [];
+  const push = (arr, target) => { while (len % 4) { bin.push(new Uint8Array(1)); len++; } views.push({ buffer: 0, byteOffset: len, byteLength: arr.byteLength, target }); bin.push(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength)); len += arr.byteLength; return views.length - 1; };
+  for (const [name, p] of Object.entries(parts)) {
+    const n = p.v.length / 12, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 4), A = new Float32Array(n * 2), B = new Float32Array(n * 2), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < n; i++) {
+      const o = i * 12, v = p.v, q = [-v[o + 2], v[o + 1], v[o]], m = [-v[o + 5], v[o + 4], v[o + 3]], l = Math.hypot(...m) || 1, id = v[o + 11];
+      for (let d = 0; d < 3; d++) { P[i * 3 + d] = q[d]; N[i * 3 + d] = m[d] / l; lo[d] = Math.min(lo[d], P[i * 3 + d]); hi[d] = Math.max(hi[d], P[i * 3 + d]); C[i * 4 + d] = v[o + 6 + d]; }
+      C[i * 4 + 3] = 1; A[i * 2] = v[o + 9]; A[i * 2 + 1] = v[o + 10]; B[i * 2] = id + .5; B[i * 2 + 1] = id === 1 || id === 2 || id === 8 ? Math.max(-.1, Math.min(.1, cut(id, [v[o], v[o + 1], v[o + 2]], [v[o + 3] / l, v[o + 4] / l, v[o + 5] / l]))) : .1;
+    }
+    if (![...lo, ...hi].every(Number.isFinite)) throw new Error('bad numbers in ' + name);
+    // Make every triangle face the way its normals do; leave out those that are wholly inside an opening.
+    const I = []; for (let t = 0; t < p.i.length; t += 3) { let [a, b, c] = [p.i[t], p.i[t + 1], p.i[t + 2]]; if (B[a * 2] < 2 && Math.max(B[a * 2 + 1], B[b * 2 + 1], B[c * 2 + 1]) < -.03) continue; const g = k => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]], [x, y, z] = [g(a), g(b), g(c)], e = y.map((q, d) => q - x[d]), f = z.map((q, d) => q - x[d]), k = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]]; let s = 0; for (const q of [a, b, c]) for (let d = 0; d < 3; d++) s += k[d] * N[q * 3 + d]; if (s < 0) [b, c] = [c, b]; I.push(a, b, c); }
+    const at = {}, add = (key, arr, type, count, extra = {}) => { const bv = push(arr, key === 'I' ? 34963 : 34962); acc.push({ bufferView: bv, componentType: key === 'I' ? 5125 : 5126, count, type, ...extra }); if (key !== 'I') at[key] = acc.length - 1; return acc.length - 1; };
+    add('POSITION', P, 'VEC3', n, { min: lo, max: hi }); add('NORMAL', N, 'VEC3', n); add('COLOR_0', C, 'VEC4', n); add('TEXCOORD_0', A, 'VEC2', n); add('TEXCOORD_1', B, 'VEC2', n); const ix = add('I', new Uint32Array(I), 'SCALAR', I.length);
+    mats.push({ name: 'Slot_' + name, pbrMetallicRoughness: {} }); meshes.push({ name, primitives: [{ attributes: at, indices: ix, material: mats.length - 1 }] }); nodes.push({ name, mesh: meshes.length - 1 });
+  }
+  while (len % 4) { bin.push(new Uint8Array(1)); len++; }
+  let js = JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, materials: mats, accessors: acc, bufferViews: views, buffers: [{ byteLength: len }] }); while (js.length % 4) js += ' ';
+  const h = new Uint32Array([0x46546C67, 2, 28 + js.length + len, js.length, 0x4E4F534A]); return new Blob([h, js, new Uint32Array([len, 0x004E4942]), ...bin]);
+}
+try {
+  const facts = {}, only = new URLSearchParams(location.search).get('only')?.split(',').map(Number);
+  for (let t = 0; t < TYPES.length; t++) for (let k = 0; k < TYPES[t].styles.length; k++) {
+    if (only && !only.includes(t)) continue; const V = buildVehicle(t, k); facts[`Car${t}${k}`] = { parts: Object.keys(V.parts), gaps: V.gaps, trims: V.trims };
+    await send(`Car${t}${k}.glb`, glb(V.parts, V.cut)); log(`${V.type}, ${V.name}: ` + Object.entries(V.parts).map(([n, p]) => n + ' ' + p.i.length / 3).join(', ')); await new Promise(r => setTimeout(r));
+  }
+  for (let i = 0; i < LIVERIES.length; i++) await send(`Decal${i}.png`, await new Promise(r => decal(i).toBlob(r)));
+  await send('facts.json', JSON.stringify(facts)); log('finished'); await fetch('/end');
+} catch (e) { log('failed: ' + e.message + '\n' + e.stack); }
+</script>
