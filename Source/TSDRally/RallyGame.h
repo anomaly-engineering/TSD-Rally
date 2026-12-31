@@ -112,6 +112,7 @@ public:
 	float Wet = 0;                                   // how wet the ground is: 0 dry, 1 in the rain. Materials get it as Wet in MPC_Weather
 	UPROPERTY() TObjectPtr<ARallyCrowd> Crowd;
 	UPROPERTY() TObjectPtr<URallyCinema> Cinema;                    // plays the intro film
+	UPROPERTY() TObjectPtr<class URallyCurtain> Curtain;            // the loading screens
 	TSharedPtr<FRallyFilm> Film;                                    // makes it; empty in a normal game
 private:
 	void Sky();

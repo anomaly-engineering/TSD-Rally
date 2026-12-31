@@ -52,7 +52,7 @@ public:
 
 	rally::Settings Cfg;
 	std::atomic<ERallyMode> Mode{ ERallyMode::Menu };
-	std::atomic<bool> AutoDrive{ false };
+	std::atomic<bool> AutoDrive{ false }, bHold{ false };      // bHold: a loading screen hides the road, so the car waits
 	std::shared_ptr<const rally::Stage> Stage;       // replaced on the game thread only
 	int32 Map = 0, Camera = 0; int32 Layout = 0;     // Layout counts up with every new road
 	FString Toast; double ToastAt = -100;

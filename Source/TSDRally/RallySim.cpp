@@ -141,7 +141,7 @@ void FRallySim::Run()
     if (!bVoiceTold && !NewNotes && Mate->Ready()) { bVoiceTold = true; UE_LOG(LogTemp, Display, TEXT("Co-driver: %d calls ready, %d phrases by the Windows voice"), (int)Mate->Calls().size(), Mate->Spoken()); }
 		while (Done < Now)
 		{
-			Done += Dt; const bool bRun = Mode == ERallyMode::Run && Input->SetupIndex() < 0; FScopeLock L(&Gate); if (!Car) continue;
+			Done += Dt; const bool bRun = Mode == ERallyMode::Run && !bHold && Input->SetupIndex() < 0; FScopeLock L(&Gate); if (!Car) continue;
 			if (bRun)
 			{
 				auto Paddle = [&](int32 D) { if (Car->AutoBox) { if (D < 0 && Car->Gear <= 1 && FMath::Abs(Car->SpeedMs) < 4) Car->RequestGear(-1); else if (D > 0 && Car->Gear < 1) Car->RequestGear(1); } else if (D > 0) Car->ShiftUp(); else Car->ShiftDown(); };
@@ -161,7 +161,7 @@ void FRallySim::Run()
 			FfbRaw = Car->FfbRaw; FfbImpact = Car->Impact; SteerNow = Car->SteerPos;
 			if (Done >= Now && TelOn && Tele->Due(Now)) { rally::TelemetryFrame F; FillTelemetry(F, !bRun); Tele->Fill(F); Tele->Send(); }
 		}
-		FScopeLock L(&Gate); if (!Car) continue; const bool bRun = Mode == ERallyMode::Run && Input->SetupIndex() < 0;
+		FScopeLock L(&Gate); if (!Car) continue; const bool bRun = Mode == ERallyMode::Run && !bHold && Input->SetupIndex() < 0;
 		if (const std::shared_ptr<rally::Audio> Out = Sound)
 		{
 			if (!Word.empty() && !Out->Talking()) { if (Cfg.CoDriver && bRun && Now - WordAt < 5) if (rally::SpeechClip Clip = Mate->Clip(Word)) Out->Say(Clip); Word.clear(); }

@@ -3,6 +3,8 @@
 #include "Sound/SoundWave.h"
 #include "AudioDevice.h"
 #include "RallyCinema.h"
+#include "RallyCurtain.h"
+#include "EngineGlobals.h"
 #include "RallyCrowd.h"
 #include "RallyDust.h"
 #include "RallyFilm.h"
@@ -244,6 +246,7 @@ void ARallyHud::DrawHUD()
 {
 	Super::DrawHUD(); const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (!G || !G->Sim || !G->Sim->Stage || !Canvas || (G->Car && G->Car->Pose > 0) || (G->Film && !G->Film->Hud())) return;
 	if (G->Cinema && G->Cinema->Draw(*Canvas)) return;
+	if (G->Curtain && G->Curtain->Under(*Canvas, *G)) return;
 	const FRallySim& S = *G->Sim; const FRallyView& V = G->View; const float U = Canvas->ClipY / 1080.f, W = Canvas->ClipX, H = Canvas->ClipY, Lean = .22f, Side = FMath::Max(0.f, (W - H * 16 / 9) / 2);     // Side: on very wide screens the driving overlays stay in the middle, as on 16:9
 	const FLinearColor Dark(.006f, .009f, .014f, .72f), White(1, 1, 1, .95f), Dim(.68f, .72f, .78f, .9f), Amber(1, .47f, .05f), Green(.16f, .80f, .36f), Red(1, .14f, .09f), Blue(.32f, .62f, 1), Ink(.012f, .014f, .018f);
 	const TSharedRef<FSlateFontMeasure> Ruler = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
@@ -489,6 +492,7 @@ void ARallyHud::DrawHUD()
 		Icon(IcWheel, W / 2 - 34 * U, Py + 28 * U, 68 * U, Amber); TextM(Ask, W / 2, Py + 148 * U, Snug(Ask, Pw - 80 * U, 44, Strong), White, .5f); Plate(W / 2 - 260 * U, Py + 206 * U, 520 * U, 16 * U, 8 * U, Tile); if (const float Lv = S.Input->SetupLevel(); Lv > .03f) Plate(W / 2 - 260 * U, Py + 206 * U, 520 * U * Lv, 16 * U, 8 * U, Amber); TextM(S.Input->SetupIsOne() ? TEXT("Esc cancels") : TEXT("Backspace skips, Esc cancels"), W / 2, Py + 274 * U, 27, Dim, .5f, Plain);
 	}
 	if (FPlatformTime::Seconds() - S.ToastAt < 3) { const float Tw = Wide(S.Toast, 32, Strong) + 60 * U; Slab(W / 2 - Tw / 2 - 6 * U, H - 246 * U, Tw, 52 * U, Dark); Slab(W / 2 - Tw / 2 - 6 * U, H - 246 * U, 7 * U, 52 * U, Amber); Text(S.Toast, W / 2, H - 240 * U, 32, White, .5f); }
+	if (G->Curtain) G->Curtain->Over(*Canvas, *G);
 }
 // ---- game
 
@@ -525,6 +529,8 @@ void ARallyGame::BeginPlay()
 	if (APlayerController* P = GetWorld()->GetFirstPlayerController()) { P->Possess(Car); P->SetViewTarget(Car); P->bEnableClickEvents = true; }
 	FString At; if (FParse::Value(Cmd, TEXT("RallyShots="), At, false)) { TArray<FString> L; At.ParseIntoArray(L, TEXT(",")); for (const FString& Q : L) ShotAt.Add(FCString::Atod(*Q)); ShotNo = 0; FParse::Value(Cmd, TEXT("RallyShotName="), ShotName); if (FParse::Value(Cmd, TEXT("RallyShotCars="), At, false)) At.ParseIntoArray(ShotCar, TEXT(",")); }
 	Film = FRallyFilm::Make(*this); Cinema = NewObject<URallyCinema>(this); Cinema->FirstStart(*this, TestPort > 0);
+	GAreScreenMessagesEnabled = false;      // the engine's own notes to developers, in red over the road
+	Curtain = NewObject<URallyCurtain>(this); Curtain->Open(*this, Film || ShotNo >= 0);
 	if (FParse::Param(Cmd, TEXT("RallyAuto"))) { Sim->Key(EKeys::K); Sim->Mode = ERallyMode::Run; }
 }
 
@@ -566,15 +572,18 @@ void ARallyGame::Tick(float Dt)
 {
 	Super::Tick(Dt); if (!Sim || !Car) return;
 	if (const bool R = Sim->Cfg.Weather == 1; R != bRain) { bRain = R; if (Sun) { Sun->Destroy(); Sky(); } }
+	// A new stage takes about a second to build, and nothing can be drawn meanwhile: so the loading screen goes up first.
+	if (Sim->Layout != Layout && !Curtain->Ready(*this)) { Curtain->Step(*this); Cinema->Step(*this, Dt); return; } const bool bNew = Sim->Layout != Layout;
 	if (Sim->Layout != Layout) { Layout = Sim->Layout; const bool W = Sim->Stage->Road == rally::Surf::Snow && !Sim->Stage->Mixed(); if (!Sun || W != bWinter) { if (Sun) Sun->Destroy(); bWinter = W; Sky(); } Crowd->bRaining = bRain && !bWinter; Crowd->Show(Sim->Stage, *World); World->Show(Sim->Stage); Gate->Show(Sim->Stage, *World); Gate->SetWet(bRain && !bWinter); }
 	if (GEngine->GameViewport && GEngine->GameViewport->Viewport) { static bool Was = true; const bool Now = GEngine->GameViewport->Viewport->HasFocus(); if (Now != Was) { Was = Now; Sim->SetFocused(Now); } }
+	if (bNew) Curtain->Built(); Curtain->Step(*this);
 	Cinema->Step(*this, Dt); if (!Cinema->Playing()) Sim->Poll(); if (Sim->bQuit) { Sim->bQuit = false; FPlatformMisc::RequestExit(false); }
 	if (APlayerController* P = GetWorld()->GetFirstPlayerController()) { const bool bMouse = Sim->Mode != ERallyMode::Run && !Posing(); if (P->bShowMouseCursor != bMouse) { P->bShowMouseCursor = bMouse; if (bMouse) P->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false)); else P->SetInputMode(FInputModeGameOnly()); } }
-	// For checking the menus from the command line: presses these keys one after the other and writes down what they did.
+	// For checking the menus from the command line: presses these keys one after the other and writes down what they did. Up+Up+Enter are pressed at once, Shot takes a picture (named by -RallyCurtainShots=).
 	static TArray<FString> Keys; static float KeyWait = -4; static bool bRead = false; if (!bRead) { bRead = true; FString K; int32 P; if (FParse::Value(FCommandLine::Get(), TEXT("RallyTest="), P) && FParse::Value(FCommandLine::Get(), TEXT("RallyKeys="), K, false)) K.ParseIntoArray(Keys, TEXT(",")); }
 	if (Keys.Num() && (KeyWait += Dt) > .7f)
 	{
-		KeyWait = 0; const FString K = Keys[0]; Keys.RemoveAt(0); if (K == TEXT("Quit")) { FPlatformMisc::RequestExit(false); return; } Sim->Key(FKey(*K)); const TArray<FRallySim::FRow> R = Sim->Rows();
+		KeyWait = 0; const FString K = Keys[0]; Keys.RemoveAt(0); if (K == TEXT("Quit")) { FPlatformMisc::RequestExit(false); return; } if (K == TEXT("Shot")) { Curtain->Snap(); return; } TArray<FString> Both; K.ParseIntoArray(Both, TEXT("+")); for (const FString& One : Both) Sim->Key(FKey(*One)); const TArray<FRallySim::FRow> R = Sim->Rows();
 		UE_LOG(LogRallyGame, Display, TEXT("Key %s: mode %d, garage %d, controls %d.%d.%d, row %s = %s, note <%s>, car %d%d%d drive %d auto %d, meshes %d"), *K, (int32)Sim->Mode.load(), Sim->bGarage, Sim->bControls, Sim->Tab, Sim->Listen, R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Name : TEXT("?"), R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Value : TEXT("?"), *Sim->Note, (int32)Sim->Cfg.Car, (int32)Sim->Cfg.Style, (int32)Sim->Cfg.Livery, (int32)Sim->Cfg.Drive, (int32)Sim->Cfg.AutoGearbox, Car->Shell[0]->GetStaticMesh() != nullptr);
 	}
 	// The engine keeps tree shadows it drew while the fine detail was still loading, as big squares. So draw them all afresh for a while after a stage appears
