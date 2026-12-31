@@ -140,7 +140,7 @@ void ARallyCar::Follow(const FRallyView& V, const FRallySim& Sim, const ARallyWo
 	const FVector Fit(F.Sc.Z, F.Sc.X, F.Sc.Y); for (UStaticMeshComponent* C : Shell) { C->SetRelativeLocation(FVector(0, 0, F.Y * 100)); C->SetRelativeScale3D(Fit); }
 	Wreck(V, World, Sim.Mode == ERallyMode::Pause ? 0 : Dt);
 	Shell[4]->SetRelativeScale3D(FVector(F.Sc.Z, F.Sc.X, F.Sc.X)); Shell[4]->SetRelativeLocation(FVector(0, 0, (F.Y + .665f * (F.Sc.Y - F.Sc.X)) * 100));
-	const FVector Hand = ToUE(-.36 * F.Sc.X, .272 * F.Sc.Y + F.Y, -.02 * F.Sc.Z); const FQuat Rake(FVector::RightVector, -.36f), Spin(FVector::ForwardVector, V.Steer * UE_PI * 1.5f);
+	const FVector Hand = ToUE(-.36 * F.Sc.X, .272 * F.Sc.Y + F.Y, -.02 * F.Sc.Z); const FQuat Rake(FVector::RightVector, .36f), Spin(FVector::ForwardVector, -V.Steer * FMath::DegreesToRadians((float)Sim.Cfg.CarDegrees / 2));      // seen from the seat: right is clockwise, by as much as the real wheel
 	SteeringWheel->SetRelativeLocationAndRotation(Hand, Rake * Spin); SteeringWheel->SetRelativeScale3D(FVector(F.Sc.X));
 	for (int32 I = 0; I < 4; I++)
 	{
@@ -156,8 +156,8 @@ void ARallyCar::Follow(const FRallyView& V, const FRallySim& Sim, const ARallyWo
 	if (Look)
 	{
 		// It gets dirtier the further it is driven on loose ground, and starts nearly clean.
-		const float Snowy = Sim.Stage ? (float)Sim.Stage->Trend(rally::Surf::Snow, V.S) : 0; const bool bLoose = V.Wheels[2].On != rally::Surf::Tarmac; if (V.S < 20) Dirt = .12f; else if (bLoose) Dirt = FMath::Min(.8f, Dirt + V.Speed * Dt * .00016f);
-		Look->SetScalarParameterValue(TEXT("Brake"), V.Brake > .05f ? 1 : 0); Look->SetScalarParameterValue(TEXT("Dirt"), Dirt); Look->SetScalarParameterValue(TEXT("Snow"), Snowy); Look->SetScalarParameterValue(TEXT("Revs"), V.Rpm / V.MaxRpm);
+		const float Snowy = Sim.Stage ? (float)Sim.Stage->Trend(rally::Surf::Snow, V.S) : 0; const bool bLoose = V.Wheels[2].On != rally::Surf::Tarmac; if (V.S < rally::Stage::GridS + 17) Dirt = .12f; else if (bLoose) Dirt = FMath::Min(.8f, Dirt + V.Speed * Dt * .00016f);
+		Look->SetScalarParameterValue(TEXT("Brake"), V.Brake > .05f ? 1 : 0); Look->SetScalarParameterValue(TEXT("Dirt"), Dirt); Look->SetScalarParameterValue(TEXT("Snow"), Snowy); Look->SetScalarParameterValue(TEXT("Revs"), V.Rpm / V.MaxRpm); Look->SetScalarParameterValue(TEXT("Tach"), V.Rpm / 1000); Look->SetScalarParameterValue(TEXT("RedAt"), V.MaxRpm / 1000 - .5f); Look->SetScalarParameterValue(TEXT("Speed"), FMath::Abs(V.Speed) * 3.6f); Look->SetScalarParameterValue(TEXT("Gear"), V.Gear);
 	}
 	const bool bMenu = Sim.Mode == ERallyMode::Menu; const int32 Cam = bMenu ? 3 : Sim.Camera; Shake = FMath::Max(Shake * FMath::Exp(-Dt * 8), FMath::Min(V.Impact, 1.f)); Orbit += Dt * .05f;
 	for (UStaticMeshComponent* C : Outside) C->SetVisibility(Cam >= 2 || C == Shell[2]); SteeringWheel->SetVisibility(true); Shell[0]->SetVisibility(true); if (Look) Look->SetScalarParameterValue(TEXT("Inside"), Cam == 1 ? InsideGlow : 0);
@@ -171,8 +171,8 @@ void ARallyCar::Follow(const FRallyView& V, const FRallySim& Sim, const ARallyWo
 	}
 	else
 	{
-		const FVector P = Cam == 0 ? ToUE(0, F.Sc.Y * .66 + F.Y, -.35 * F.Sc.Z) : ToUE(-.36 * F.Sc.X, .625 * F.Sc.Y + F.Y, .46 * F.Sc.Z);
-		At = V.Pos + Turn.RotateVector(P + FVector(0, 0, Shake * 1.2f * FMath::Sin(FPlatformTime::Seconds() * 90))); Aim = (Turn.Quaternion() * FQuat(FVector::RightVector, Cam == 0 ? .03f : .045f)).Rotator();
+		const FVector P = Cam == 0 ? ToUE(0, F.Sc.Y * .66 + F.Y, -.35 * F.Sc.Z) : ToUE(-.36 * F.Sc.X, .635 * F.Sc.Y + F.Y, .56 * F.Sc.Z);
+		At = V.Pos + Turn.RotateVector(P + FVector(0, 0, Shake * 1.2f * FMath::Sin(FPlatformTime::Seconds() * 90))); Aim = (Turn.Quaternion() * FQuat(FVector::RightVector, Cam == 0 ? .03f : .085f)).Rotator();
 	}
 	WasCamera = Cam; Eye->SetWorldLocationAndRotation(At, Aim);
 	// The setting is the vertical field of view; Unreal wants the horizontal one.
@@ -192,7 +192,7 @@ bool ARallyPlayer::InputKey(const FInputKeyEventArgs& Args)
 void ARallyPlayer::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt); const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (!G || !G->Sim) return;
-	rally::KeyboardDriver::Keys K; K.Left = IsInputKeyDown(EKeys::Left); K.Right = IsInputKeyDown(EKeys::Right); K.Up = IsInputKeyDown(EKeys::Up); K.Down = IsInputKeyDown(EKeys::Down); K.Space = IsInputKeyDown(EKeys::SpaceBar); G->Sim->SetKeys(K);
+	rally::KeyboardDriver::Keys K; auto Down = [&](const char* Id) { const FKey Q = G->Sim->KeyOf(Id); return Q.IsValid() && IsInputKeyDown(Q); }; K.Left = Down("steerleft"); K.Right = Down("steerright"); K.Up = Down("throttle"); K.Down = Down("brake"); K.Space = Down("handbrake"); G->Sim->SetKeys(K);
 }
 
 // ---- drawn over the picture
@@ -219,16 +219,16 @@ const TCHAR* Help(int32 Row, const FRallySim& S)
 	case 2: T = UTF8_TO_TCHAR(rally::Stage::MapBlurb(S.Map)); return *T;
 	case 3: return TEXT("How fast the stage has to be driven to arrive on time.");
 	case 4: return TEXT("Reads the bends out loud before you get there.");
-	case 5: return TEXT("Press L to change station while driving.");
+	case 5: T = FString::Printf(TEXT("Change station while driving with: %s"), *S.KeyName("station")); return *T;
 	case 6: return S.Cfg.DamageLevel == 0 ? TEXT("Crashes leave no mark.") : S.Cfg.DamageLevel == 1 ? TEXT("Crashes show on the car but it drives as before.") : TEXT("Bent steering, punctures and leaks change how it drives. Restarting repairs it.");
-	case 7: return TEXT("Move each control when asked. Backspace skips one.");
+	case 7: return TEXT("See every key and wheel button, and change them.");
 	default: return TEXT("");
 	}
 }
 }
 void ARallyHud::NotifyHitBoxClick(FName Box)
 {
-	Super::NotifyHitBoxClick(Box); const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (!G || !G->Sim || G->Sim->Mode == ERallyMode::Run) return;
+	Super::NotifyHitBoxClick(Box); const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (!G || !G->Sim || G->Sim->Mode == ERallyMode::Run || (G->Sim->Input && G->Sim->Input->SetupIndex() >= 0)) return; G->Sim->Listen = -1;
 	const int32 N = Box.GetNumber() - 1; if (Box.GetPlainNameString() == TEXT("Opt")) { G->Sim->Pick(N / 16, N % 16); return; }
 	if (N >= 0 && N < G->Sim->Rows().Num()) { G->Sim->Row = N; if (!G->Sim->Rows()[N].Options.Num()) G->Sim->Press(); }
 }
@@ -252,48 +252,131 @@ void ARallyHud::DrawHUD()
 	auto Slab = [&](float X, float Y, float Wd, float Ht, FLinearColor C, const FLinearColor* Right = nullptr) { const float K = Ht * Lean; const FLinearColor R = Right ? *Right : C; Quad({ { X + K, Y }, { X + Wd + K, Y }, { X + Wd, Y + Ht }, { X, Y + Ht } }, { C, R, R, C }); };
 	auto Shade = [&](float Width, float Deep) { const int32 N = 96; for (int32 I = 0; I < N; I++) { const float A = FMath::FloorToFloat(Width * I / N), B = FMath::FloorToFloat(Width * (I + 1) / N), Q = 1 - (I + .5f) / N; DrawRect(FLinearColor(.004f, .006f, .010f, Deep * Q * Q * (3 - 2 * Q)), A, 0, B - A, H); } };
 	float Mx = -1, My = -1; static FVector2D Last; bool bMoved = false; if (GetOwningPlayerController() && GetOwningPlayerController()->GetMousePosition(Mx, My) && FVector2D(Mx, My) != Last) { Last = FVector2D(Mx, My); bMoved = true; }
-	auto Glow = [&](float X, float Y, float Wd, float Ht) { const FLinearColor Gone(1, .47f, .05f, .02f), From(1, .47f, .05f, .34f); Slab(X, Y, Wd, Ht, From, &Gone); Slab(X, Y, 7 * U, Ht, Amber); };
-	auto List = [&](float X, float Y, float Wd)
+	// Menus: soft round cards. Loops of points run round a card, a given distance inside its edge.
+	using FTris = TArray<FCanvasUVTri>;
+	auto Add3 = [](FTris& L, FVector2D A, FVector2D B, FVector2D C, FLinearColor Ca, FLinearColor Cb, FLinearColor Cc) { FCanvasUVTri T; T.V0_Pos = A; T.V1_Pos = B; T.V2_Pos = C; T.V0_UV = T.V1_UV = T.V2_UV = FVector2D::ZeroVector; T.V0_Color = Ca; T.V1_Color = Cb; T.V2_Color = Cc; L.Add(T); };
+	auto Put = [&](const FTris& L) { FCanvasTriangleItem I(L, GWhiteTexture); I.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(I); };
+	auto Loop = [](float X, float Y, float Wd, float Ht, float R, float In) { TArray<FVector2D> P; const int32 K = 7; for (int32 C = 0; C < 4; C++) { const FVector2D M(C == 0 || C == 3 ? X + R : X + Wd - R, C < 2 ? Y + R : Y + Ht - R); for (int32 I = 0; I <= K; I++) { const float A = UE_PI * (1 + .5f * C + .5f * I / K); P.Add(M + FVector2D(FMath::Cos(A), FMath::Sin(A)) * (R - In)); } } return P; };
+	auto Strip = [&](FTris& L, const TArray<FVector2D>& A, FLinearColor Ca, const TArray<FVector2D>& B, FLinearColor Cb) { for (int32 I = 0; I < A.Num(); I++) { const int32 J = (I + 1) % A.Num(); Add3(L, A[I], A[J], B[J], Ca, Ca, Cb); Add3(L, A[I], B[J], B[I], Ca, Cb, Cb); } };
+	auto Clear = [](FLinearColor C) { C.A = 0; return C; };
+	auto Plate = [&](float X, float Y, float Wd, float Ht, float R, FLinearColor C) { R = FMath::Min3(R, Wd / 2, Ht / 2); const TArray<FVector2D> In = Loop(X, Y, Wd, Ht, R, .6f), Out = Loop(X, Y, Wd, Ht, R, -.6f); const FVector2D M(X + Wd / 2, Y + Ht / 2); FTris L; for (int32 I = 0; I < In.Num(); I++) Add3(L, M, In[I], In[(I + 1) % In.Num()], C, C, C); Strip(L, In, C, Out, Clear(C)); Put(L); };
+	auto Rim = [&](float X, float Y, float Wd, float Ht, float R, float Th, FLinearColor C) { R = FMath::Min3(R, Wd / 2, Ht / 2); const TArray<FVector2D> A = Loop(X, Y, Wd, Ht, R, .6f), B = Loop(X, Y, Wd, Ht, R, FMath::Max(Th - .6f, .7f)); FTris L; Strip(L, Loop(X, Y, Wd, Ht, R, -.6f), Clear(C), A, C); Strip(L, A, C, B, C); Strip(L, B, C, Loop(X, Y, Wd, Ht, R, Th + .6f), Clear(C)); Put(L); };
+	auto Line = [&](FVector2D P, FVector2D Q, float Th, FLinearColor C) { const FVector2D N = FVector2D(-(Q - P).Y, (Q - P).X).GetSafeNormal(), A = N * (Th / 2 - .5f), B = N * (Th / 2 + .7f); const FLinearColor O = Clear(C); FTris L; auto Q4 = [&](FVector2D a, FVector2D b, FVector2D c, FVector2D d, FLinearColor x, FLinearColor y) { Add3(L, a, b, c, x, x, y); Add3(L, a, c, d, x, y, y); }; Q4(P + A, Q + A, Q - A, P - A, C, C); Q4(P + A, Q + A, Q + B, P + B, C, O); Q4(P - A, Q - A, Q - B, P - B, C, O); Put(L); };
+	auto Arrow = [&](FVector2D C, FVector2D D, float Sz, FLinearColor Col) { const FVector2D N(-D.Y, D.X); Line(C - D * Sz * .3f + N * Sz * .55f, C + D * Sz * .32f, 3.4f * U, Col); Line(C - D * Sz * .3f - N * Sz * .55f, C + D * Sz * .32f, 3.4f * U, Col); };
+	auto TextM = [&](const FString& T, float X, float Cy, float Size, FLinearColor C, float Align = 0, EFace F = Strong) { Text(T, X, Cy - Size * .62f * U, Size, C, Align, F); };
+	auto Snug = [&](const FString& T, float Room, float Size, EFace F) { while (Size > 15 && Wide(T, Size, F) > Room) Size -= 1; return Size; };
+	enum EIcon { IcPlay, IcCar, IcPin, IcSpeed, IcTalk, IcRadio, IcCrash, IcWheel, IcQuit, IcAgain, IcHome, IcTick };
+	auto Icon = [&](int32 K, float X, float Y, float Z, FLinearColor C)
 	{
-		const TArray<FRallySim::FRow> R = S.Rows(); const float Rh = 60 * U; if (bMoved) { const int32 I = FMath::FloorToInt((My - Y) / Rh); if (Mx > X && Mx < X + Wd && I >= 0 && I < R.Num()) G->Sim->Row = I; }
-		for (int32 I = 0; I < R.Num(); I++)
+		const float Q = Z / 24, Th = FMath::Max(2.f * Q, 1.6f); auto P = [&](float A, float B) { return FVector2D(X + A * Q, Y + B * Q); };
+		auto Dot = [&](float A, float B, float R) { Plate(X + (A - R) * Q, Y + (B - R) * Q, 2 * R * Q, 2 * R * Q, R * Q, C); }; auto Ring = [&](float A, float B, float R) { Rim(X + (A - R) * Q, Y + (B - R) * Q, 2 * R * Q, 2 * R * Q, R * Q, Th, C); }; auto L = [&](float A, float B, float D, float E) { Line(P(A, B), P(D, E), Th, C); };
+		switch (K)
 		{
-			const bool On = I == S.Row; const float Ry = Y + I * Rh; if (On) Glow(X, Ry, Wd, Rh - 8 * U);
-			Text(R[I].Name, X + 34 * U, Ry + 7 * U, 32, On ? White : Dim); if (!R[I].Value.IsEmpty()) Text(R[I].Value, X + Wd - 14 * U, Ry + 7 * U, 32, On ? Amber : White, 1);
-			AddHitBox(FVector2D(X, Ry), FVector2D(Wd, Rh - 8 * U), FName(TEXT("Row"), I + 1), true);
+		case IcPlay: Tri(P(7, 4), P(20, 12), P(7, 20), C, C, C); break;
+		case IcCar: L(5, 11, 8, 5.5f); L(7.6f, 6, 16.4f, 6); L(16, 5.5f, 19, 11); Plate(X + 2.5f * Q, Y + 10.5f * Q, 19 * Q, 6.5f * Q, 2.4f * Q, C); Dot(7, 17.5f, 2.6f); Dot(17, 17.5f, 2.6f); break;
+		case IcPin: Ring(12, 9, 6); Dot(12, 9, 2); L(7.2f, 12.6f, 12, 21); L(16.8f, 12.6f, 12, 21); break;
+		case IcSpeed: Ring(12, 12.5f, 9.5f); L(12, 13, 16.6f, 7.6f); Dot(12, 13, 1.9f); break;
+		case IcTalk: Rim(X + 3 * Q, Y + 4 * Q, 18 * Q, 12.5f * Q, 4 * Q, Th, C); Tri(P(7, 15.6f), P(13, 15.6f), P(7, 21), C, C, C); L(7.5f, 8.6f, 16.5f, 8.6f); L(7.5f, 12, 13.5f, 12); break;
+		case IcRadio: Rim(X + 2.5f * Q, Y + 8 * Q, 19 * Q, 12 * Q, 2.6f * Q, Th, C); L(6, 8.6f, 17, 3.4f); Ring(8.4f, 14, 3.2f); L(14, 12, 18.4f, 12); L(14, 16, 18.4f, 16); break;
+		case IcCrash: Tri(P(13.5f, 2.5f), P(5, 13.6f), P(12.5f, 13.6f), C, C, C); Tri(P(11.5f, 10.4f), P(19, 10.4f), P(10.5f, 21.5f), C, C, C); break;
+		case IcWheel: Ring(12, 12, 9.8f); Dot(12, 12, 2.6f); L(3, 11, 10, 12); L(21, 11, 14, 12); L(12, 14, 12, 21); break;
+		case IcQuit: L(6, 6, 18, 18); L(18, 6, 6, 18); break;
+		case IcAgain: Ring(12, 12.6f, 8.4f); Tri(P(11, .4f), P(18.4f, 4.4f), P(11, 8.4f), C, C, C); break;
+		case IcHome: L(2.6f, 12, 12, 3.6f); L(21.4f, 12, 12, 3.6f); Plate(X + 5.6f * Q, Y + 11 * Q, 12.8f * Q, 9.6f * Q, 1.2f * Q, C); break;
+		default: L(4.6f, 12.6f, 9.8f, 17.8f); L(9.4f, 17.8f, 19.6f, 6.6f); break;
 		}
-		return Y + R.Num() * Rh;
 	};
-	if (S.Mode == ERallyMode::Menu && S.bGarage)
+	const FLinearColor Card(.014f, .019f, .028f, .84f), Tile(.060f, .074f, .096f, .95f), Soft(.80f, .83f, .87f, 1), InkSoft(.10f, .06f, .015f, .9f); const float Rad = 14 * U;
+	auto Over = [&](float X, float Y, float Wd, float Ht) { return bMoved && Mx >= X && Mx < X + Wd && My >= Y && My < Y + Ht; };
+	auto Hit = [&](const TCHAR* Kind, int32 N, float X, float Y, float Wd, float Ht, int32 Rank = 0) { AddHitBox(FVector2D(X, Y), FVector2D(Wd, Ht), FName(Kind, N + 1), true, Rank); };
+	auto Head = [&](const TCHAR* T, float X, float Y) { Text(T, X - 4 * U, Y, 92, White, 0, Title); Plate(X, Y + 106 * U, 84 * U, 7 * U, 4 * U, Amber); };
+	/// A card with a picture, a name and, if there is one, its value. bArrows: the value can be changed with them.
+	auto Item = [&](int32 I, int32 Ic, const FString& Name, const FString& Value, float X, float Y, float Wd, float Ht, bool bArrows)
 	{
-		const float X = 90 * U, Wd = 760 * U; Shade(FMath::Min(W, 1250 * U), .94f); Text(TEXT("GARAGE"), X, 66 * U, 96, White, 0, Title); Slab(X, 176 * U, 96 * U, 6 * U, Amber);
-		const TArray<FRallySim::FRow> R = S.Rows(); float Y = 214 * U;
+		const bool On = I == S.Row; Plate(X, Y, Wd, Ht, Rad, On ? Amber : Card); const float In = 9 * U, Z = Ht - 2 * In, Cy = Y + Ht / 2; Plate(X + In, Y + In, Z, Z, 10 * U, On ? FLinearColor(1, .72f, .30f, .75f) : Tile); Icon(Ic, X + In + Z * .2f, Y + In + Z * .2f, Z * .6f, On ? Ink : Amber);
+		TextM(Name, X + Ht + 12 * U, Cy, 31, On ? Ink : White); const float Right = X + Wd - 20 * U;
+		if (bArrows) { const float Aw = 40 * U; Arrow({ Right - 6 * U, Cy }, { 1, 0 }, 16 * U, On ? Ink : Dim); const float Tw = FMath::Max(Wide(Value, 30, Strong), 150 * U), Lx = Right - Aw - Tw; Arrow({ Lx - 22 * U, Cy }, { -1, 0 }, 16 * U, On ? Ink : Dim); TextM(Value, Lx + Tw / 2, Cy, 30, On ? Ink : Soft, .5f); Hit(TEXT("Opt"), I * 16, Lx - 44 * U, Y, 48 * U, Ht, 1); }
+		else if (!Value.IsEmpty()) { Arrow({ Right - 6 * U, Cy }, { 1, 0 }, 16 * U, On ? Ink : Dim); TextM(Value, Right - 40 * U, Cy, 30, On ? Ink : Soft, 1); }
+		Hit(TEXT("Row"), I, X, Y, Wd, Ht); if (Over(X, Y, Wd, Ht)) G->Sim->Row = I;
+	};
+	/// What the keys do, along the bottom.
+	auto Keys = [&](float X, const TCHAR* Select, const TCHAR* Back)
+	{
+		const float Y = H - 62 * U, Z = 34 * U, Cy = Y + Z / 2; auto Cap = [&](float Wd) { Plate(X, Y, Wd, Z, 8 * U, FLinearColor(.07f, .085f, .11f, .92f)); Rim(X, Y, Wd, Z, 8 * U, 1.6f * U, FLinearColor(1, 1, 1, .20f)); }; auto Say = [&](const TCHAR* T) { TextM(T, X, Cy, 24, Dim, 0, Plain); X += Wide(T, 24, Plain) + 30 * U; };
+		for (int32 K = 0; K < 2; K++) { for (int32 E = -1; E < 2; E += 2) { Cap(Z); Arrow({ X + Z / 2, Cy }, K ? FVector2D(E, 0) : FVector2D(0, E), 11 * U, White); X += Z + 5 * U; } X += 6 * U; Say(K ? TEXT("Change") : TEXT("Choose")); }
+		for (int32 K = 0; K < 2; K++) { const TCHAR* L = K ? Back : Select; if (!*L) continue; const TCHAR* N = K ? TEXT("Esc") : TEXT("Enter"); const float Wd = Wide(N, 22, Strong) + 24 * U; Cap(Wd); TextM(N, X + Wd / 2, Cy, 22, White, .5f); X += Wd + 11 * U; Say(L); }
+	};
+	if (S.bControls && S.Mode != ERallyMode::Run)
+	{
+		const float X = 90 * U, Wd = 1120 * U, Kx = X + 520 * U, Kw = 250 * U, Bx = Kx + Kw + 10 * U, Bw = X + Wd - Bx - 10 * U; const TArray<FRallySim::FRow> R = S.Rows(); const bool bStill = S.Listen >= 0 || (S.Input && S.Input->SetupIndex() >= 0);
+		if (S.Mode == ERallyMode::Pause) DrawRect(FLinearColor(0, 0, 0, .55f), 0, 0, W, H); Shade(FMath::Min(W, 1750 * U), .90f); Head(TEXT("CONTROLS"), X, 40 * U); float Y = 176 * U;
+		{
+			const int32 N = R[0].Options.Num(); const float Ch = 56 * U, Cw = (Wd - 12 * U) / N; Plate(X, Y, Wd, Ch, Rad, Card); if (S.Row == 0) Rim(X, Y, Wd, Ch, Rad, 3 * U, Amber);
+			for (int32 J = 0; J < N; J++) { const bool Now = J == R[0].Now; const float Cx = X + 6 * U + J * Cw; if (Now) Plate(Cx, Y + 6 * U, Cw, Ch - 12 * U, 10 * U, S.Row == 0 ? Amber : Soft); TextM(R[0].Options[J], Cx + Cw / 2, Y + Ch / 2, 28, Now ? Ink : White, .5f); Hit(TEXT("Opt"), J, Cx, Y, Cw, Ch); }
+			if (!bStill && Over(X, Y, Wd, Ch)) G->Sim->Row = 0; Y += Ch + 10 * U;
+		}
+		if (S.Tab < 3) { Text(TEXT("Keyboard"), Kx + Kw / 2, Y, 23, Dim, .5f, Plain); Text(TEXT("Wheel or controller"), Bx + Bw / 2, Y, 23, Dim, .5f, Plain); Y += 34 * U; } else Y += 8 * U;
+		const float Rh = FMath::Min(S.Tab == 3 ? 62 * U : 52 * U, (H - Y - 128 * U) / (R.Num() - 1)), Ch = Rh - 5 * U; const float Sz = FMath::Min(28.f, Ch / U * .72f);
+		for (int32 I = 1; I < R.Num(); I++, Y += Rh)
+		{
+			const bool On = I == S.Row; const FRallySim::FRow& Q = R[I]; const float Cy = Y + Ch / 2, In = 5 * U; const bool bButton = Q.Act < 0 && Q.Value.IsEmpty(); const float Rw = bButton ? 500 * U : Wd;
+			if (!bStill && Over(X, Y, Rw, Ch)) { if (G->Sim->Row != I) G->Sim->Note.Reset(); G->Sim->Row = I; if (Q.Act >= 0 && Mx > Kx) G->Sim->Col = Mx > Bx ? 1 : 0; }
+			if (bButton) { Plate(X, Y, Rw, Ch, 11 * U, On ? Amber : Card); Icon(Q.Do == FRallySim::DoSetup ? IcWheel : Q.Do == FRallySim::DoReset ? IcAgain : IcTick, X + 18 * U, Cy - Ch * .29f, Ch * .58f, On ? Ink : Amber); TextM(Q.Name, X + 32 * U + Ch * .58f, Cy, Sz, On ? Ink : White); Hit(TEXT("Row"), I, X, Y, Rw, Ch); continue; }
+			Plate(X, Y, Wd, Ch, 11 * U, Card); if (On) Rim(X, Y, Wd, Ch, 11 * U, 2.6f * U, Amber); TextM(Q.Name, X + 24 * U, Cy, Sz, On ? White : Soft);
+			if (Q.Act >= 0)
+			{
+				auto Cell = [&](const FString& T, float Cx, float Cw, int32 C, bool Ask) { const bool Now = On && S.Col == C; const bool None = T == TEXT("-"); Plate(Cx, Y + In, Cw, Ch - 2 * In, 8 * U, Now ? Amber : Tile); const FString Show = Ask ? FString(TEXT("Press a key...")) : None ? FString(TEXT("Not set")) : T; TextM(Show, Cx + Cw / 2, Cy, Snug(Show, Cw - 20 * U, FMath::Min(25.f, Sz), Strong), Now ? Ink : None ? FLinearColor(.45f, .49f, .55f, .9f) : White, .5f); Hit(TEXT("Opt"), I * 16 + C, Cx, Y, Cw, Ch); };
+				if (FRallySim::Actions()[Q.Act].Key.IsValid()) Cell(Q.Value, Kx, Kw, 0, S.Listen == Q.Act); if (!Q.Wheel.IsEmpty()) Cell(Q.Wheel, Bx, Bw, 1, false);
+			}
+			else if (Q.Do == FRallySim::DoSwitch)
+			{
+				const float Sw = 76 * U, Sh = 36 * U; Plate(Kx, Cy - Sh / 2, Sw, Sh, Sh / 2, Q.Now ? Green : Tile); Plate(Kx + (Q.Now ? Sw - Sh + 4 * U : 4 * U), Cy - Sh / 2 + 4 * U, Sh - 8 * U, Sh - 8 * U, Sh / 2, White); TextM(Q.Value, Kx + Sw + 18 * U, Cy, Sz, White); Hit(TEXT("Opt"), I * 16 + 1, Kx, Y, Sw + 90 * U, Ch);
+			}
+			else
+			{
+				const float Bz = Ch - 2 * In, Tx = Kx + Bz + 18 * U, Tw = 300 * U, Ex = Tx + Tw + 18 * U; for (int32 E = 0; E < 2; E++) { const float Qx = E ? Ex : Kx; Plate(Qx, Y + In, Bz, Bz, 9 * U, On ? Amber : Tile); const FVector2D M(Qx + Bz / 2, Cy); Line(M - FVector2D(8 * U, 0), M + FVector2D(8 * U, 0), 3.4f * U, On ? Ink : White); if (E) Line(M - FVector2D(0, 8 * U), M + FVector2D(0, 8 * U), 3.4f * U, On ? Ink : White); Hit(TEXT("Opt"), I * 16 + E, Qx, Y, Bz, Ch); }
+				Plate(Tx, Cy - 5 * U, Tw, 10 * U, 5 * U, Tile); if (Q.Fill > .02f) Plate(Tx, Cy - 5 * U, Tw * Q.Fill, 10 * U, 5 * U, Amber); Plate(Tx + Tw * Q.Fill - 11 * U, Cy - 11 * U, 22 * U, 22 * U, 11 * U, White); TextM(Q.Value, Ex + Bz + 22 * U, Cy, Sz, White);
+			}
+		}
+		Text(S.ControlHelp(), X + 4 * U, Y + 6 * U, 26, S.Note.IsEmpty() ? Dim : Amber, 0, Plain); Keys(X, TEXT("Select"), TEXT("Back"));
+	}
+	else if (S.Mode == ERallyMode::Menu && S.bGarage)
+	{
+		const float X = 90 * U, Wd = 800 * U; Shade(FMath::Min(W, 1300 * U), .86f); Head(TEXT("GARAGE"), X, 40 * U);
+		const TArray<FRallySim::FRow> R = S.Rows(); float Y = 178 * U;
 		for (int32 I = 0; I < R.Num(); I++)
 		{
-			const bool On = I == S.Row; const float Top = Y; if (!R[I].Options.Num()) { Y += 8 * U; if (On) Glow(X, Y, 250 * U, 52 * U); Text(R[I].Name, X + 34 * U, Y + 7 * U, 32, On ? White : Dim); AddHitBox(FVector2D(X, Y), FVector2D(250 * U, 52 * U), FName(TEXT("Row"), I + 1), true); if (bMoved && Mx > X && Mx < X + 250 * U && My > Y && My < Y + 52 * U) G->Sim->Row = I; Y += 60 * U; continue; }
-			Text(R[I].Name, X + 4 * U, Y, 25, On ? Amber : Dim, 0, Plain); Y += 34 * U; const int32 N = R[I].Options.Num(); const bool bPaint = I == 2; const float Gap = 10 * U, Cw = bPaint ? 96 * U : (Wd - Gap * (N - 1)) / N, Ch = bPaint ? 46 * U : 50 * U;
+			const bool On = I == S.Row; if (!R[I].Options.Num()) { Item(I, IcTick, R[I].Name, TEXT(""), X, Y, 260 * U, 62 * U, false); Y += 62 * U; continue; }
+			const float Ht = 116 * U, Top = Y; Plate(X, Y, Wd, Ht, Rad, Card); if (On) Rim(X, Y, Wd, Ht, Rad, 3 * U, Amber); Text(R[I].Name, X + 20 * U, Y + 7 * U, 25, On ? Amber : Dim); if (I == 2) Text(R[I].Value, X + Wd - 20 * U, Y + 7 * U, 25, White, 1);
+			const int32 N = R[I].Options.Num(); const float Px = X + 14 * U, Py = Y + 44 * U, Ch = 58 * U, Gap = 8 * U, Cw = (Wd - 28 * U - Gap * (N - 1)) / N;
 			for (int32 J = 0; J < N; J++)
 			{
-				const float Cx = X + J * (Cw + Gap); const bool Now = J == R[I].Now;
-				if (bPaint) { const FRallySim::FLivery& L = FRallySim::Liveries[J]; auto Vivid = [](FLinearColor C) { C.A = 1; return C; }; if (Now) Slab(Cx - 5 * U, Y - 4 * U, Cw + 8 * U, Ch + 8 * U, On ? Amber : White); Slab(Cx, Y, Cw, Ch, Vivid(L.A)); Slab(Cx + Cw * .56f, Y, Cw * .20f, Ch, Vivid(L.B)); Slab(Cx + Cw * .80f, Y, Cw * .08f, Ch, Vivid(L.C)); }
-				else { Slab(Cx, Y, Cw - 8 * U, Ch, Now ? (On ? Amber : FLinearColor(.86f, .88f, .90f, .95f)) : FLinearColor(.10f, .12f, .15f, .72f)); float Sz = 28; while (Sz > 18 && Wide(R[I].Options[J], Sz, Strong) > Cw - 26 * U) Sz -= 1; Text(R[I].Options[J], Cx + Cw / 2 + 1 * U, Y + Ch / 2 - Sz * .62f * U, Sz, Now ? Ink : White, .5f); }
-				AddHitBox(FVector2D(Cx, Y), FVector2D(Cw, Ch), FName(TEXT("Opt"), I * 16 + J + 1), true);
+				const float Cx = Px + J * (Cw + Gap); const bool Now = J == R[I].Now;
+				if (I == 2) { const FRallySim::FLivery& L = FRallySim::Liveries[J]; auto Vivid = [](FLinearColor C) { C.A = 1; return C; }; Plate(Cx, Py, Cw, Ch, 10 * U, Vivid(L.A)); DrawRect(Vivid(L.B), Cx + Cw * .56f, Py + 1 * U, Cw * .20f, Ch - 2 * U); DrawRect(Vivid(L.C), Cx + Cw * .80f, Py + 1 * U, Cw * .07f, Ch - 2 * U); Rim(Cx, Py, Cw, Ch, 10 * U, Now ? 4 * U : 1.6f * U, Now ? (On ? Amber : White) : FLinearColor(1, 1, 1, .18f)); if (Now) { Plate(Cx + 9 * U, Py + Ch / 2 - 15 * U, 30 * U, 30 * U, 15 * U, On ? Amber : White); Icon(IcTick, Cx + 15 * U, Py + Ch / 2 - 9 * U, 18 * U, Ink); } }
+				else { Plate(Cx, Py, Cw, Ch, 10 * U, Now ? (On ? Amber : Soft) : Tile); TextM(R[I].Options[J], Cx + Cw / 2, Py + Ch / 2, Snug(R[I].Options[J], Cw - 20 * U, 29, Strong), Now ? Ink : White, .5f); }
+				Hit(TEXT("Opt"), I * 16 + J, Cx, Py, Cw, Ch);
 			}
-			if (bPaint) Text(R[I].Value, X + N * (Cw + Gap) + 14 * U, Y + 6 * U, 28, White); Y += Ch + 22 * U; if (bMoved && Mx > X && Mx < X + Wd && My > Top && My < Y - 10 * U) G->Sim->Row = I;
+			Y += Ht + 10 * U; if (Over(X, Top, Wd, Ht)) G->Sim->Row = I;
 		}
-		Text(Help(S.Row, S), X + 4 * U, Y + 6 * U, 25, Dim, 0, Plain);
+		Text(Help(S.Row, S), X + 284 * U, Y - 48 * U, 26, Dim, 0, Plain); Keys(X, TEXT("Select"), TEXT("Back"));
 		// What the numbers behind it say.
 		const rally::CarSpec& C = rally::CarSpec::All()[S.Cfg.Car]; float Hp = 0; for (const rally::TorquePoint& Q : C.Torque) if (Q.Rpm <= C.MaxRpm) Hp = FMath::Max(Hp, Q.Nm * Q.Rpm / 7127.f);
-		const FString Facts[][2] = { { FString::Printf(TEXT("%d hp"), FMath::RoundToInt(Hp / 5) * 5), TEXT("Power") }, { FString::Printf(TEXT("%.0f kg"), C.Mt()), TEXT("Weight") }, { FString::FromInt((int32)C.Ratios.size()), TEXT("Gears") } }; float Fx = W - 60 * U; const float Fy = H - 128 * U; for (int32 I = 2; I >= 0; I--) { const float Fw = FMath::Max(Wide(Facts[I][0], 44, Title), 80 * U) + 44 * U; Fx -= Fw; Slab(Fx, Fy, Fw, 84 * U, Dark); Text(Facts[I][1], Fx + 30 * U, Fy + 6 * U, 22, Dim, 0, Plain); Text(Facts[I][0], Fx + 24 * U, Fy + 28 * U, 44, White, 0, Title); Fx -= 10 * U; }
+		const FString Facts[][2] = { { FString::Printf(TEXT("%d hp"), FMath::RoundToInt(Hp / 5) * 5), TEXT("Power") }, { FString::Printf(TEXT("%.0f kg"), C.Mt()), TEXT("Weight") }, { FString::FromInt((int32)C.Ratios.size()), TEXT("Gears") } }; float Fx = W - 60 * U; const float Fy = H - 130 * U;
+		for (int32 I = 2; I >= 0; I--) { const float Fw = FMath::Max(Wide(Facts[I][0], 44, Title), 80 * U) + 44 * U; Fx -= Fw; Plate(Fx, Fy, Fw, 92 * U, Rad, Card); Text(Facts[I][1], Fx + Fw / 2, Fy + 7 * U, 23, Dim, .5f, Plain); Text(Facts[I][0], Fx + Fw / 2 - 2 * U, Fy + 31 * U, 44, White, .5f, Title); Fx -= 10 * U; }
 	}
 	else if (S.Mode == ERallyMode::Menu)
 	{
-		const float X = 90 * U, Wd = 640 * U; Shade(FMath::Min(W, 1150 * U), .92f);
-		Text(TEXT("TSD RALLY"), X, 74 * U, 118, White, 0, Title); Slab(X, 204 * U, 88 * U, 6 * U, Amber); Text(TEXT("TIME  SPEED  DISTANCE"), X + 108 * U, 191 * U, 27, Dim);
-		const float End = List(X, 268 * U, Wd); Text(Help(S.Row, S), X + 34 * U, End + 14 * U, 25, Dim, 0, Plain);
-		const FString Road = S.Waiting() ? FString(TEXT("Building the stage...")) : FString::Printf(TEXT("%.1f km"), (S.Stage->FinishS - S.Stage->StartS) / 1000.0); Text(Road, W - 60 * U, H - 98 * U, 48, White, 1, Title); Text(UTF8_TO_TCHAR(S.Stage->Name.c_str()), W - 60 * U, H - 128 * U, 27, Dim, 1);
-	}
-	else
+		const float X = 90 * U, Wd = 700 * U; Shade(FMath::Min(W, 1200 * U), .80f); const TArray<FRallySim::FRow> R = S.Rows();
+		Text(TEXT("TSD RALLY"), X - 6 * U, 34 * U, 122, White, 0, Title); Plate(X, 172 * U, 84 * U, 7 * U, 4 * U, Amber); Text(TEXT("TIME  SPEED  DISTANCE"), X + 100 * U, 159 * U, 27, Dim);
+		const FString Name = UTF8_TO_TCHAR(S.Stage->Name.c_str()), Long = FString::Printf(TEXT("%.1f km"), (S.Stage->FinishS - S.Stage->StartS) / 1000.0); float Y = 216 * U;
+		{
+			const bool On = S.Row == 0; const float Ht = 112 * U, Z = 80 * U; Plate(X, Y, Wd, Ht, 20 * U, On ? Amber : Card); if (!On) Rim(X, Y, Wd, Ht, 20 * U, 2.4f * U, FLinearColor(1, .47f, .05f, .8f)); Plate(X + 16 * U, Y + 16 * U, Z, Z, Z / 2, On ? Ink : Amber); Icon(IcPlay, X + 16 * U + Z * .24f, Y + 16 * U + Z * .22f, Z * .56f, On ? Amber : Ink);
+			Text(R[0].Name, X + 120 * U, Y + 10 * U, 48, On ? Ink : White); Text(S.Waiting() ? FString(TEXT("Building the stage...")) : Name + TEXT(",  ") + Long, X + 121 * U, Y + 66 * U, 27, On ? InkSoft : Dim); Hit(TEXT("Row"), 0, X, Y, Wd, Ht); if (Over(X, Y, Wd, Ht)) G->Sim->Row = 0; Y += Ht + 12 * U;
+		}
+		const float Ht = 66 * U, Gap = 8 * U; static const int32 Ics[] = { IcPlay, IcCar, IcPin, IcSpeed, IcTalk, IcRadio, IcCrash, IcWheel, IcQuit }; for (int32 I = 1; I < 7; I++, Y += Ht + Gap) Item(I, Ics[I], R[I].Name, R[I].Value, X, Y, Wd, Ht, I > 1);
+		Item(7, IcWheel, R[7].Name, TEXT(""), X, Y, Wd * .62f, Ht, false); Item(8, IcQuit, R[8].Name, TEXT(""), X + Wd * .62f + Gap, Y, Wd * .38f - Gap, Ht, false); Y += Ht;
+		Text(Help(S.Row, S), X + 4 * U, Y + 14 * U, 27, Dim, 0, Plain); Keys(X, TEXT("Select"), TEXT(""));
+	}	else
 	{
 		// Bottom right: gear, speed, and the revs as leaning bars that light up one by one.
 		{
@@ -337,9 +420,13 @@ void ARallyHud::DrawHUD()
 				if (B) { const FString Tb = UTF8_TO_TCHAR(B->Text.c_str()); const float Bw = Wide(Tb, 28, Strong) + 46 * U, Bx = W / 2 - Bw / 2 - 10 * U; Slab(Bx, Y + Ph + 6 * U, Bw, 40 * U, Dark); Slab(Bx, Y + Ph + 6 * U, 8 * U, 40 * U, Tint(*B)); Text(Tb, Bx + 28 * U, Y + Ph + 8 * U, 28, Dim); }
 			}
 		}
-		if (S.Mode == ERallyMode::Pause && !G->Posing()) { DrawRect(FLinearColor(0, 0, 0, .35f), 0, 0, W, H); Shade(FMath::Min(W, 1000 * U), .85f); Text(TEXT("PAUSED"), 90 * U, 270 * U, 90, White, 0, Title); Slab(90 * U, 376 * U, 88 * U, 6 * U, Amber); List(90 * U, 410 * U, 460 * U); }
+		if (S.Mode == ERallyMode::Pause && (!G->Posing() || FParse::Param(FCommandLine::Get(), TEXT("RallyShowPause")))) { DrawRect(FLinearColor(0, 0, 0, .35f), 0, 0, W, H); Shade(FMath::Min(W, 1100 * U), .85f); Head(TEXT("PAUSED"), 90 * U, 230 * U); const TArray<FRallySim::FRow> R = S.Rows(); static const int32 Ics[] = { IcPlay, IcAgain, IcWheel, IcHome, IcQuit }; for (int32 I = 0; I < R.Num(); I++) Item(I, Ics[FMath::Min(I, 4)], R[I].Name, TEXT(""), 90 * U, (372 + I * 78) * U, 520 * U, 68 * U, false); Keys(90 * U, TEXT("Select"), TEXT("Carry on")); }
 	}
-	if (S.Input && S.Input->SetupIndex() >= 0) { DrawRect(FLinearColor(0, 0, 0, .8f), 0, 0, W, H); Text(UTF8_TO_TCHAR(rally::InputSystem::Steps[S.Input->SetupIndex()].Text), W / 2, H * .42f, 46, White, .5f); Slab(W / 2 - 250 * U, H * .52f, 500 * U, 14 * U, FLinearColor(1, 1, 1, .15f)); Slab(W / 2 - 250 * U, H * .52f, 500 * U * S.Input->SetupLevel(), 14 * U, Amber); Text(TEXT("Backspace skips, Esc cancels"), W / 2, H * .58f, 28, Dim, .5f); }
+	if (S.Input && S.Input->SetupIndex() >= 0)
+	{
+		DrawRect(FLinearColor(0, 0, 0, .72f), 0, 0, W, H); const FString Ask = UTF8_TO_TCHAR(S.Input->SetupText().c_str()); const float Pw = FMath::Min(W - 120 * U, FMath::Max(Wide(Ask, 44, Strong) + 140 * U, 900 * U)), Ph = 330 * U, Px = W / 2 - Pw / 2, Py = H / 2 - Ph / 2; Plate(Px, Py, Pw, Ph, 24 * U, FLinearColor(.014f, .019f, .028f, .97f)); Rim(Px, Py, Pw, Ph, 24 * U, 2.4f * U, FLinearColor(1, .47f, .05f, .8f));
+		Icon(IcWheel, W / 2 - 34 * U, Py + 28 * U, 68 * U, Amber); TextM(Ask, W / 2, Py + 148 * U, Snug(Ask, Pw - 80 * U, 44, Strong), White, .5f); Plate(W / 2 - 260 * U, Py + 206 * U, 520 * U, 16 * U, 8 * U, Tile); if (const float Lv = S.Input->SetupLevel(); Lv > .03f) Plate(W / 2 - 260 * U, Py + 206 * U, 520 * U * Lv, 16 * U, 8 * U, Amber); TextM(S.Input->SetupIsOne() ? TEXT("Esc cancels") : TEXT("Backspace skips, Esc cancels"), W / 2, Py + 274 * U, 27, Dim, .5f, Plain);
+	}
 	if (FPlatformTime::Seconds() - S.ToastAt < 3) { const float Tw = Wide(S.Toast, 32, Strong) + 60 * U; Slab(W / 2 - Tw / 2 - 6 * U, H - 246 * U, Tw, 52 * U, Dark); Slab(W / 2 - Tw / 2 - 6 * U, H - 246 * U, 7 * U, 52 * U, Amber); Text(S.Toast, W / 2, H - 240 * U, 32, White, .5f); }
 }
 // ---- game
@@ -368,7 +455,7 @@ void ARallyGame::BeginPlay()
 	FParse::Value(Cmd, TEXT("RallyMap="), Map); FParse::Value(Cmd, TEXT("RallySeed="), Seed); FParse::Value(Cmd, TEXT("RallyCam="), Cam);
 	void* Window = nullptr; if (GEngine->GameViewport && GEngine->GameViewport->GetWindow() && GEngine->GameViewport->GetWindow()->GetNativeWindow()) Window = GEngine->GameViewport->GetWindow()->GetNativeWindow()->GetOSWindowHandle();
 	Sim = MakeShared<FRallySim>(); Sim->Start(Window, TestPort); int32 Kind; if (TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCar="), Kind)) Sim->Cfg.Car = FMath::Clamp(Kind, 0, 4);
-	if (TestPort > 0) { int32 Q; if (FParse::Value(Cmd, TEXT("RallyStyle="), Q)) Sim->Cfg.Style = FMath::Clamp(Q, 0, 2); if (FParse::Value(Cmd, TEXT("RallyLivery="), Q)) Sim->Cfg.Livery = FMath::Clamp(Q, 0, 5); Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")); }
+	if (TestPort > 0) { int32 Q; FParse::Value(Cmd, TEXT("RallyRow="), Sim->Row); if (FParse::Value(Cmd, TEXT("RallyStyle="), Q)) Sim->Cfg.Style = FMath::Clamp(Q, 0, 2); if (FParse::Value(Cmd, TEXT("RallyLivery="), Q)) Sim->Cfg.Livery = FMath::Clamp(Q, 0, 5); Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")); if (FParse::Value(Cmd, TEXT("RallyTab="), Q)) { Sim->OpenControls(true); Sim->Tab = FMath::Clamp(Q, 0, 3); Sim->Row = 2; } FParse::Value(Cmd, TEXT("RallySteer="), Sim->TestSteer); }
 	Sim->Camera = Cam; Sim->Load(FMath::Clamp(Map, 0, 4), Seed); if (float Hard; TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCrash="), Hard)) Sim->Smash(Hard);
 	World = GetWorld()->SpawnActor<ARallyWorld>(); Car = GetWorld()->SpawnActor<ARallyCar>(); Dust = GetWorld()->SpawnActor<ARallyDust>(); Car->Sound->Sim = Sim; Car->Sound->Start();
 	if (APlayerController* P = GetWorld()->GetFirstPlayerController()) { P->Possess(Car); P->SetViewTarget(Car); P->bEnableClickEvents = true; }
@@ -422,14 +509,14 @@ void ARallyGame::Tick(float Dt)
 	if (Keys.Num() && (KeyWait += Dt) > .7f)
 	{
 		KeyWait = 0; const FString K = Keys[0]; Keys.RemoveAt(0); if (K == TEXT("Quit")) { FPlatformMisc::RequestExit(false); return; } Sim->Key(FKey(*K)); const TArray<FRallySim::FRow> R = Sim->Rows();
-		UE_LOG(LogRallyGame, Display, TEXT("Key %s: mode %d, garage %d, row %s = %s, car %d%d%d drive %d auto %d, meshes %d"), *K, (int32)Sim->Mode.load(), Sim->bGarage, R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Name : TEXT("?"), R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Value : TEXT("?"), (int32)Sim->Cfg.Car, (int32)Sim->Cfg.Style, (int32)Sim->Cfg.Livery, (int32)Sim->Cfg.Drive, (int32)Sim->Cfg.AutoGearbox, Car->Shell[0]->GetStaticMesh() != nullptr);
+		UE_LOG(LogRallyGame, Display, TEXT("Key %s: mode %d, garage %d, controls %d.%d.%d, row %s = %s, note <%s>, car %d%d%d drive %d auto %d, meshes %d"), *K, (int32)Sim->Mode.load(), Sim->bGarage, Sim->bControls, Sim->Tab, Sim->Listen, R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Name : TEXT("?"), R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Value : TEXT("?"), *Sim->Note, (int32)Sim->Cfg.Car, (int32)Sim->Cfg.Style, (int32)Sim->Cfg.Livery, (int32)Sim->Cfg.Drive, (int32)Sim->Cfg.AutoGearbox, Car->Shell[0]->GetStaticMesh() != nullptr);
 	}
 	// The engine keeps tree shadows it drew while the fine detail was still loading, as big squares. So draw them all afresh for a while after a stage appears
 	// or the car is moved, and after that in one frame of twelve: every frame would cost 1 ms.
 	{
 		static IConsoleVariable* Fresh = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Cache.ForceInvalidateDirectional")); static FVector Last = FVector::ZeroVector; static float Settle = 0;
 		const FVector Now = Car->Eye->GetComponentLocation(); if (FVector::Dist(Now, Last) > 2000) Settle = 6; Last = Now; Settle -= FMath::Min(Dt, .1f);
-		if (Fresh) Fresh->SetWithCurrentPriority(Settle > 0 || GFrameCounter % 12 == 0 ? 1 : 0);
+		if (const int32 On = Settle > 0 || GFrameCounter % 12 == 0 ? 1 : 0; Fresh && Fresh->GetInt() != On) Fresh->Set(On, ECVF_SetByCode);
 	}
 	PlayTheme(Dt); Shots(Dt); View = Sim->View(); Car->Follow(View, *Sim, *World, Dt); Dust->Blow(View, Car->WheelX(), Car->Eye->GetComponentLocation(), Dt, Sim->Mode == ERallyMode::Pause);
 }

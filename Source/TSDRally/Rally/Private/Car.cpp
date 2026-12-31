@@ -41,7 +41,7 @@ const std::vector<CarSpec>& CarSpec::All() { static const std::vector<CarSpec> c
 Car::Car(const Stage& st, int kind, Axles drive) : Spec(CarSpec::All()[kind]), St(st), Driven(drive)
 {
     for (int i = 0; i < 4; i++) { Wh[i].Front = i < 2; Wh[i].X = (i & 1) == 0 ? -Spec.WheelX : Spec.WheelX; Wh[i].Z = i < 2 ? Spec.WheelF : Spec.WheelR; }
-    Reset(3);
+    Reset(Stage::GridS);
 }
 float Car::Power() const { return Driven == Axles::All ? (Wh[0].W + Wh[1].W + Wh[2].W + Wh[3].W) / 4 : Driven == Axles::Front ? (Wh[0].W + Wh[1].W) / 2 : (Wh[2].W + Wh[3].W) / 2; }
 

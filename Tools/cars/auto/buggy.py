@@ -636,8 +636,8 @@ def build():
     for x in (-.36, .36):
         interior.seat(c, x)
     interior.steering(P['Steer'])
-    interior.person(P['Crew'], -.36, (.035, .040, .055), (.72, .72, .70), True)
-    interior.person(P['Crew'], .36, (.035, .040, .055), (.55, .07, .02), False)
+    import crew
+    crew.build(P['Crew'])
     floor_(P)
     for k in ('Cabin', 'Steer', 'Crew'):
         P[k].tag(1)

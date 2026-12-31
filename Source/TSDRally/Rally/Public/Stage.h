@@ -34,7 +34,8 @@ public:
     std::vector<Feat> Feats;
     std::vector<Note> Notes;
     std::vector<Tree> Trees;
-    double StartS = 12, FinishS = 0;
+    static constexpr double GridS = 63;                // where the car stands before the start, with real road behind it
+    double StartS = GridS + 9, FinishS = 0;
     std::vector<Cast> Casts;
     std::vector<double> Controls;
     int Seed = 0, Pace = 0;

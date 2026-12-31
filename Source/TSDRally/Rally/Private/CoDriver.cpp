@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -36,6 +37,39 @@ inline std::vector<float> Tidy(const std::vector<int16_t>& b)
     std::vector<float> o(x.begin() + (ptrdiff_t)a, x.begin() + (ptrdiff_t)z); for (float& v : o) v = std::tanh(v / pk * 2.6f) * 0.95f;
     return o;
 }
+
+/// The recorded phrases: 44.1 kHz, 16 bit, mono. A name ending in a comma is said as if more follows, one ending in a full stop closes the call.
+struct Bank
+{
+    std::map<std::string, std::vector<int16_t>> All;
+
+    /// File: "TSDV", then for each phrase the length of its name, the name, the number of samples, the samples.
+    void Load(const std::filesystem::path& file)
+    {
+        std::ifstream f(file, std::ios::binary); char id[4] = {}; if (!f.read(id, 4) || std::memcmp(id, "TSDV", 4) != 0) return;
+        for (uint32_t n = 0; f.read((char*)&n, 4) && n < 200;)
+        {
+            std::string name(n, ' '); uint32_t len = 0; if (!f.read(name.data(), n) || !f.read((char*)&len, 4) || len > 44100u * 20) return;
+            std::vector<int16_t> x(len); if (!f.read((char*)x.data(), (std::streamsize)len * 2)) return;
+            All[name] = std::move(x);
+        }
+    }
+
+    /// False if any part of it was never recorded.
+    bool Say(const std::string& text, std::vector<int16_t>& out) const
+    {
+        if (const auto whole = All.find(text + "."); whole != All.end()) { out = whole->second; return true; }
+        constexpr size_t breath = 44100 * 9 / 100; out.clear();
+        for (size_t a = 0; a < text.size();)
+        {
+            const size_t z = text.find(", ", a); const bool end = z == std::string::npos;
+            const auto it = All.find(text.substr(a, end ? z : z - a) + (end ? "." : ",")); if (it == All.end()) { out.clear(); return false; }
+            out.insert(out.end(), it->second.begin(), it->second.end()); if (end) break;
+            out.insert(out.end(), breath, 0); a = z + 2;
+        }
+        return !out.empty();
+    }
+};
 
 #ifdef _WIN32
 template <class T> struct Com
@@ -102,7 +136,7 @@ struct CoDriver::Impl
 
     mutable std::mutex gate; std::condition_variable wake;
     std::map<std::string, SpeechClip> clips; std::string error; std::deque<std::vector<Call>> jobs; bool busy = false, stop = false;      // all behind gate
-    std::thread speaker;
+    std::thread speaker; std::filesystem::path file; int spoken = 0;      // spoken is behind gate too
 
     // One thread owns the voice for good: Windows takes a voice away from everybody when the thread that made it ends.
     void Run()
@@ -123,7 +157,7 @@ struct CoDriver::Impl
     }
     template <class F> void Serve(F speak)
     {
-        std::unique_lock<std::mutex> l(gate);
+        codriver_impl::Bank bank; bank.Load(file); std::unique_lock<std::mutex> l(gate);
         for (;;)
         {
             busy = false; wake.wait(l, [this] { return stop || !jobs.empty(); }); if (stop) return;
@@ -132,15 +166,15 @@ struct CoDriver::Impl
             {
                 if (stop) return;
                 if (clips.count(c.Text)) continue;
-                l.unlock(); std::vector<int16_t> raw; std::string why; const bool ok = speak(c.Text, raw, why); SpeechClip clip; if (ok) clip = std::make_shared<const std::vector<float>>(codriver_impl::Tidy(raw)); l.lock();
+                l.unlock(); std::vector<int16_t> raw; std::string why; const bool kept = bank.Say(c.Text, raw), ok = kept || speak(c.Text, raw, why); SpeechClip clip; if (ok) clip = std::make_shared<const std::vector<float>>(codriver_impl::Tidy(raw)); l.lock();
                 if (!ok) { error = why; break; }
-                clips[c.Text] = clip;
+                clips[c.Text] = clip; spoken += !kept;
             }
         }
     }
 };
 
-CoDriver::CoDriver() : P(std::make_unique<Impl>()) {}
+CoDriver::CoDriver(std::filesystem::path recordings) : P(std::make_unique<Impl>()) { P->file = std::move(recordings); }
 CoDriver::~CoDriver()
 {
     { std::lock_guard<std::mutex> l(P->gate); P->stop = true; }
@@ -198,4 +232,5 @@ void CoDriver::Prepare(const std::vector<Call>& calls)
 bool CoDriver::Ready() const { std::lock_guard<std::mutex> l(P->gate); return P->jobs.empty() && !P->busy; }
 SpeechClip CoDriver::Clip(const std::string& text) const { std::lock_guard<std::mutex> l(P->gate); const auto it = P->clips.find(text); return it == P->clips.end() ? nullptr : it->second; }
 std::string CoDriver::Error() const { std::lock_guard<std::mutex> l(P->gate); return P->error; }
+int CoDriver::Spoken() const { std::lock_guard<std::mutex> l(P->gate); return P->spoken; }
 }

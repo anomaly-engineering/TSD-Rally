@@ -63,6 +63,7 @@ public:
     virtual ~ForceMotor() = default;
     virtual bool Open(std::string& error) = 0;  // takes the wheel for this program and starts a zero force
     virtual void Set(float force) = 0;          // -1 to 1
+    std::string Note;                           // what Open found, for the log
 };
 
 /// Decides the force for each input update: a small nudge first to learn which way the wheel turns, then a two second fade-in.
@@ -72,7 +73,7 @@ public:
     std::function<float()> Source;                              // the car's steering force, -1 to 1
     std::function<std::optional<float>()> Follow;               // where the auto-driver steers, if it drives
 
-    struct Tick { int64_t Now = 0; float Dt = 0, Steer = 0; bool Want = false, Focused = true; };
+    struct Tick { int64_t Now = 0; float Dt = 0, Steer = 0; bool Want = false, Focused = true, Known = false; };      // Known: the direction was measured before, so no nudge
     /// wheel: the bound wheel, or null if it is missing or has no motor. False: switch force feedback off.
     bool Step(const Tick& t, ForceMotor* wheel, Settings& cfg);
 
@@ -120,13 +121,25 @@ public:
     std::string LastError() const;
 
     void SetFocused(bool on);                                   // tell it when the window gains or loses focus
-    void SetForceOn(bool on);
+    void SetForceOn(bool on, bool known = false);              // known: go straight on with the direction in the settings
+    std::string MotorNote() const;                              // what was found when the wheel was taken over
     bool ForceOn() const;                                       // goes back to false by itself if the wheel cannot do it
     std::string ForceStatus() const;
     float Force() const;
 
     // Control setup. SetupIndex is -1 when it is not running, otherwise the index in Steps.
     void StartSetup();
+    /// Sets up one control and keeps the rest. Any name that is not in Steps is a plain button and shows this text; "g1" goes through all gears.
+    void StartOne(const std::string& key, const std::string& text = "");
+    void Clear(const std::string& key);                         // takes the control off the wheel; "g1" clears all gears
+    std::string SetupText() const;
+    bool SetupIsOne() const;
+    /// After StartOne: the controls that had the same button or pedal and lost it, once.
+    std::vector<std::string> TakeLost();
+    /// What a control is on: "Button 5", "Pedal or axis RZ"; empty when it is not set. device: the controller's name.
+    std::string Describe(const std::string& key, std::string* device = nullptr) const;
+    /// Presses since the last call of buttons that are bound to something other than driving, by name.
+    std::vector<std::string> TakePresses();
     void SkipStep();                                            // skipping 1st gear ends the setup: no H-pattern shifter
     void CancelSetup();
     int SetupIndex() const;

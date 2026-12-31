@@ -76,7 +76,7 @@ Stage::Stage(std::string name, std::string blurb, Surf road, const std::vector<S
     {
         X[i] = x; Z[i] = z; H[i] = (float)h; K[i] = (float)k[i]; HW[i] = width ? width(i) : hw;
         h += k[i]; x += std::sin(h - k[i] / 2); z -= std::cos(h - k[i] / 2);
-        double e = elev(i) * SmoothStep(0, 120, i);
+        double e = (elev(i) - elev(GridS + 7)) * SmoothStep(GridS + 7, GridS + 80, i);      // level where the car waits
         for (auto& f : Feats) if (f.Kind == FK::Jump) e += JumpH * f.Amp * SmoothStep(f.S0, f.S0 + 22, i) * (1 - SmoothStep(f.S0 + 23, f.S0 + 23 + f.Lam * JumpL, i));
         Y[i] = (float)e;
     }
@@ -349,7 +349,7 @@ bool Stage::Clear(const std::vector<Seg>& segs)
 std::unique_ptr<Stage> Stage::Make(int id, int seed, int pace)
 {
     if (id != Lab) return Generate(id, seed, pace);
-    std::vector<Feat> lab{ { FK::Smooth, 0, 1000, 0 } }; double p = 60;
+    std::vector<Feat> lab{ { FK::Smooth, 0, 1000, 0 } }; double p = GridS + 57;
     auto Add = [&](FK k, double len, double amp, double lam, int side, const char* n) { lab.push_back({ k, p, p + len, amp, lam, side, n }); p += len + 35; };
     Add(FK::Joints, 60, 0.016, 6, 0, "ROAD JOINTS"); Add(FK::Washboard, 50, 0.010, 0.5, 0, "FINE WASHBOARD  0.5 m"); Add(FK::Washboard, 50, 0.020, 1.2, 0, "COARSE WASHBOARD  1.2 m");
     Add(FK::Ridge, 50, 0.040, 5, -1, "LEFT WHEELS ONLY"); Add(FK::Ridge, 50, 0.040, 5, 1, "RIGHT WHEELS ONLY"); Add(FK::Cobbles, 60, 0.022, 0.32, 0, "COBBLES");

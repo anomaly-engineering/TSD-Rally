@@ -1,10 +1,12 @@
 #include "../Public/Input.h"
+#include <algorithm>
 #include <array>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#include <utility>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -75,6 +77,7 @@ bool ForceControl::Step(const Tick& t, ForceMotor* wheel, Settings& cfg)
         if (!t.Focused) return true;
         std::string error; if (!wheel->Open(error)) { Status = "failed: " + error; return false; }
         Motor = wheel; Phase = 1; T0 = t.Now; X0 = t.Steer; Status = "checking direction: hands off the wheel";
+        if (t.Known) { Status = "on"; Ramp = 0; Phase = 2; }
     }
     if (Phase == 1)
     {
@@ -82,7 +85,7 @@ bool ForceControl::Step(const Tick& t, ForceMotor* wheel, Settings& cfg)
         int64_t since = t.Now - T0; if (since < 1200) { X0 = t.Steer; return true; }
         float moved = t.Steer - X0; bool hit = std::fabs(moved) > 0.012f;
         if (!hit && since < 2200) { Motor->Set(0.12f * std::min(1.0f, (float)(since - 1200) / 600.0f)); return true; }
-        Motor->Set(0); if (hit) { cfg.FfbInvert = moved < 0; cfg.Save(); }
+        Motor->Set(0); if (hit) { cfg.FfbInvert = moved < 0; cfg.FfbChecked = true; cfg.Save(); }
         Status = hit ? "on" : "on (direction not confirmed)"; Ramp = 0; Phase = 2;
     }
     if (Phase == 2)
@@ -165,7 +168,9 @@ struct Device : ForceMotor
         if (Effect) return true;
         Share(true);
         DIPROPDWORD centre = {}; centre.diph.dwSize = sizeof centre; centre.diph.dwHeaderSize = sizeof centre.diph; centre.diph.dwHow = DIPH_DEVICE; centre.dwData = DIPROPAUTOCENTER_OFF;
-        Dev->SetProperty(DIPROP_AUTOCENTER, &centre.diph); Dev->Acquire();
+        // The wheel keeps the overall level the last program gave it, so another game can leave it turned down. Ours is the strength in the settings.
+        DIPROPDWORD level = centre, was = centre; level.dwData = DI_FFNOMINALMAX; was.dwData = 0; Dev->Unacquire(); const HRESULT got = Dev->GetProperty(DIPROP_FFGAIN, &was.diph), set = Dev->SetProperty(DIPROP_FFGAIN, &level.diph);
+        Dev->SetProperty(DIPROP_AUTOCENTER, &centre.diph); Dev->Acquire(); Note = "overall level of the wheel was " + (SUCCEEDED(got) ? std::to_string(was.dwData / 100) + "%" : Hex("unreadable", got)) + (SUCCEEDED(set) ? ", now 100%" : ", " + Hex("could not be set", set));
         Params p(0); IDirectInputEffect* e = nullptr; HRESULT hr = Dev->CreateEffect(ConstantForce, &p.E, &e, nullptr);
         if (FAILED(hr) || !e) { error = Hex("effect", hr); return false; }
         Effect = e; Effect->Start(1, 0); return true;
@@ -195,7 +200,7 @@ struct InputSystem::Impl
     InputOptions Opt;
     HWND Window = nullptr;
     std::thread Worker;
-    std::atomic<bool> Stop{false}, Focused{true}, FfbOn{false};
+    std::atomic<bool> Stop{false}, Focused{true}, FfbOn{false}, FfbKnown{false}; std::string MotorNote;
     std::atomic<int> Gear{NoLever}, UpEdges{0}, DownEdges{0}, Step{-1};
     std::atomic<float> Level{0}, ForceNow{0};
 
@@ -214,6 +219,13 @@ struct InputSystem::Impl
     std::vector<std::optional<RestPoints>> Rest;
     int HitPad = -1, HitIndex = 0;
     BindingMap NewB;
+    bool One = false; int Last = StepCount - 1; std::string OneKey, OneText;     // setting up a single control
+    std::vector<std::string> Ran, Lost;
+    std::vector<std::string> Presses;                   // under StateGate
+    static int StepOf(const std::string& key) { for (int i = 0; i < StepCount; i++) if (key == Steps[i].Key) return i; return -1; }
+    static bool SameInput(const Binding& a, const Binding& b) { return a.Device == b.Device && a.Kind == b.Kind && a.Index == b.Index && (a.Kind != 2 || a.Pov == b.Pov); }
+    static bool IsGear(const std::string& key) { return key.size() == 2 && key[0] == 'g'; }
+    void Put(const std::string& key, const Binding& b) { NewB.Set(key, b); Ran.push_back(key); }
     static constexpr int MinTravel = 12000;
 
     explicit Impl(Settings& s) : Cfg(s) {}
@@ -264,7 +276,7 @@ struct InputSystem::Impl
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));       // the makers' force feedback drivers are COM objects
         timeBeginPeriod(1); IDirectInput8W* di = Init(); ForceControl control; control.Source = Opt.ForceSource; control.Follow = Opt.FollowSource;
-        LARGE_INTEGER freq, start, t; QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&start); double last = 0; bool wasUp = false, wasDown = false; std::vector<Raw> raw(Devices.size()); std::vector<char> ok(Devices.size());
+        LARGE_INTEGER freq, start, t; QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&start); double last = 0; std::vector<std::pair<std::string, bool>> held; bool wasUp = false, wasDown = false; std::vector<Raw> raw(Devices.size()); std::vector<char> ok(Devices.size());
         while (di && !Stop)
         {
             Sleep(2); QueryPerformanceCounter(&t); double sec = (double)(t.QuadPart - start.QuadPart) / (double)freq.QuadPart; float dt = (float)(sec - last); last = sec; int64_t now = (int64_t)(sec * 1000);
@@ -282,6 +294,14 @@ struct InputSystem::Impl
                     gear = 0; for (int i = 0; i < 6; i++) if (val(gears[i]) > 0.5f) gear = i + 1;
                     if (val("gr") > 0.5f) gear = -1;
                 }
+                for (const auto& item : map->Items)          // buttons for the camera, the radio and so on
+                {
+                    if (StepOf(item.first) >= 0) continue;
+                    const bool on = val(item.first.c_str()) > 0.5f; auto h = std::find_if(held.begin(), held.end(), [&](const auto& q) { return q.first == item.first; });
+                    if (h == held.end()) { held.emplace_back(item.first, on); continue; }
+                    if (on && !h->second && Step < 0) { std::lock_guard<std::mutex> g(StateGate); Presses.push_back(item.first); }
+                    h->second = on;
+                }
                 const Binding* b = map->Find("steer"); wheelBound = b != nullptr;
                 if (b) for (size_t i = 0; i < Pads.size(); i++) if (Pads[i].Id == b->Device) { if (Pads[i].HasFfb) wheel = (int)i; break; }
             }
@@ -290,18 +310,35 @@ struct InputSystem::Impl
             if (down && !wasDown) DownEdges++;
             wasUp = up; wasDown = down; Gear = gear;
 
-            ForceControl::Tick tick; tick.Now = now; tick.Dt = dt; tick.Steer = steer; tick.Want = Opt.AllowForce && FfbOn && wheelBound && Step < 0; tick.Focused = Focused;
+            ForceControl::Tick tick; tick.Now = now; tick.Dt = dt; tick.Steer = steer; tick.Want = Opt.AllowForce && FfbOn && wheelBound && Step < 0; tick.Focused = Focused; tick.Known = FfbKnown;
             if (!control.Step(tick, wheel >= 0 ? Devices[(size_t)wheel].get() : nullptr, Cfg)) FfbOn = false;
-            ForceNow = control.Force; { std::lock_guard<std::mutex> l(StateGate); if (Status != control.Status) Status = control.Status; }
+            ForceNow = control.Force; { std::lock_guard<std::mutex> l(StateGate); if (Status != control.Status) { Status = control.Status; if (wheel >= 0) MotorNote = Devices[(size_t)wheel]->Note; } }
         }
         Devices.clear(); if (di) di->Release();
         timeEndPeriod(1); if (com) CoUninitialize();
     }
 
     // ---- control setup; PadGate is held ----
-    void NextStep() { Snapped = false; HitPad = -1; AxisOnly = false; Level = 0; if (Step + 1 >= StepCount) Done(); else Step++; }
+    void NextStep() { Snapped = false; HitPad = -1; AxisOnly = false; Level = 0; if (Step >= Last) Done(); else Step++; }
     void Done()
     {
+        { const auto now = Cfg.Bindings(); const Binding *a = now->Find("steer"), *b = NewB.Find("steer"); if (b && (!a || a->Device != b->Device || a->Full != b->Full)) Cfg.FfbChecked = false; }     // another wheel, or turned the other way
+        if (One)
+        {
+            if (!Ran.empty())
+            {
+                auto ran = [&](const std::string& k) { return std::find(Ran.begin(), Ran.end(), k) != Ran.end(); };
+                // A button or pedal does one thing: whatever had it before loses it.
+                for (size_t i = 0; i < NewB.Items.size();)
+                {
+                    const auto& item = NewB.Items[i]; bool gone = false; if (!ran(item.first)) for (const std::string& k : Ran) if (SameInput(*NewB.Find(k.c_str()), item.second)) gone = true;
+                    if (gone) { Lost.push_back(item.first); NewB.Items.erase(NewB.Items.begin() + (std::ptrdiff_t)i); } else i++;
+                }
+                Cfg.SetBindings(NewB); if (ran("g1")) Cfg.AutoGearbox = false; Cfg.Save();
+            }
+            Step = -1; return;
+        }
+        for (const auto& item : Cfg.Bindings()->Items) if (StepOf(item.first) < 0 && !NewB.Items.empty()) NewB.Set(item.first, item.second);       // the setup only asks for the driving controls
         if (!NewB.Items.empty()) { bool gears = NewB.Find("up") || NewB.Find("g1"); Cfg.SetBindings(NewB); if (gears) Cfg.AutoGearbox = false; Cfg.Save(); }
         Step = -1;
     }
@@ -311,7 +348,7 @@ struct InputSystem::Impl
         for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) b[(size_t)(128 + i * 4 + k)] = p.Pov[i] == (uint32_t)k * 9000u ? 128 : 0;
         return b;
     }
-    bool Taken(const Pad& p, int i) const { for (const auto& b : NewB.Items) if (b.second.Kind == 0 && b.second.Device == p.Id && b.second.Index == i) return true; return false; }
+    bool Taken(const Pad& p, int i) const { if (One) { const Binding* w = NewB.Find("steer"); return w && w->Kind == 0 && w->Device == p.Id && w->Index == i; } for (const auto& b : NewB.Items) if (b.second.Kind == 0 && b.second.Device == p.Id && b.second.Index == i) return true; return false; }
 
     struct Moved { int Pad = -1, Axis = 0, Span = 0; };
     /// Follows every axis not yet assigned and returns the one that has travelled furthest in this step.
@@ -350,14 +387,14 @@ struct InputSystem::Impl
             for (size_t n = 0; n < Pads.size(); n++) { Travel s; s.Btn = Buttons(Pads[n]); for (int i = 0; i < 8; i++) { s.Min[i] = INT_MAX; s.Max[i] = INT_MIN; s.Home[i] = -1; } Snap[n] = s; }
             Snapped = true; return;
         }
-        const std::string key = Steps[Step].Key; const bool pedal = key == "throttle" || key == "brake" || key == "clutch" || key == "handbrake", button = key != "steer" && (!pedal || key == "handbrake") && !AxisOnly;
+        const std::string key = Step < StepCount ? Steps[Step].Key : OneKey; const bool pedal = key == "throttle" || key == "brake" || key == "clutch" || key == "handbrake", button = key != "steer" && (!pedal || key == "handbrake") && !AxisOnly;
         if (HitPad >= 0)
         {
             const Pad& p = Pads[(size_t)HitPad];
             if (Buttons(p)[(size_t)HitIndex] != 0) { if (pedal) Track(); return; }      // wait for release
             if (pedal) { Moved m = Track(); if (m.Pad == HitPad && m.Span > MinTravel) { HitPad = -1; AxisOnly = true; return; } }     // a handbrake that sends both: use its axis
             Binding b; b.Device = p.Id; if (HitIndex < 128) { b.Kind = 1; b.Index = HitIndex; } else { b.Kind = 2; b.Index = (HitIndex - 128) / 4; b.Pov = (HitIndex - 128) % 4 * 9000; }
-            NewB.Set(key, b); NextStep(); return;
+            Put(key, b); NextStep(); return;
         }
         if (key == "steer")
         {
@@ -369,7 +406,7 @@ struct InputSystem::Impl
                 {
                     const auto& r = (*Rest[n])[(size_t)i]; if (!r) continue;
                     int m = p.Axis[i] - *r; level = std::max(level, std::min(1.0f, (float)std::abs(m) / 9000.0f));
-                    if (std::abs(m) > 9000) { Binding b; b.Device = p.Id; b.Index = i; b.Full = m > 0 ? 1 : -1; NewB.Set(key, b); NextStep(); return; }
+                    if (std::abs(m) > 9000) { Binding b; b.Device = p.Id; b.Index = i; b.Full = m > 0 ? 1 : -1; Put(key, b); NextStep(); return; }
                 }
             }
             Level = level; return;
@@ -385,7 +422,7 @@ struct InputSystem::Impl
                 if (!home) s.Home[i] = -1; else if (s.Home[i] < 0 || (float)std::abs(v - s.At[i]) > span * 0.03f) { s.Home[i] = now; s.At[i] = v; }
                 // Some pedals do not come back all the way: rest is the less released of before and after, so the car never creeps.
                 if (home && now - s.Home[i] > (unsure ? 3000 : 200))
-                { Binding b; b.Device = p.Id; b.Index = i; b.Rest = unsure ? v : low ? std::max(first, v) : std::min(first, v); b.Full = low ? hi : lo; NewB.Set(key, b); NextStep(); return; }
+                { Binding b; b.Device = p.Id; b.Index = i; b.Rest = unsure ? v : low ? std::max(first, v) : std::min(first, v); b.Full = low ? hi : lo; Put(key, b); NextStep(); return; }
             }
         }
         if (button) for (size_t n = 0; n < Pads.size(); n++)
@@ -412,18 +449,45 @@ bool InputSystem::HasWheel() const { return Me->Cfg.Bindings()->Find("steer") !=
 std::vector<Pad> InputSystem::Pads() const { std::lock_guard<std::mutex> l(Me->PadGate); return Me->Pads; }
 std::string InputSystem::LastError() const { std::lock_guard<std::mutex> l(Me->StateGate); return Me->Error; }
 void InputSystem::SetFocused(bool on) { Me->Focused = on; }
-void InputSystem::SetForceOn(bool on) { Me->FfbOn = on; }
+void InputSystem::SetForceOn(bool on, bool known) { Me->FfbKnown = known; Me->FfbOn = on; }
+std::string InputSystem::MotorNote() const { std::lock_guard<std::mutex> l(Me->StateGate); return Me->MotorNote; }
 bool InputSystem::ForceOn() const { return Me->FfbOn; }
 std::string InputSystem::ForceStatus() const { std::lock_guard<std::mutex> l(Me->StateGate); return Me->Status; }
 float InputSystem::Force() const { return Me->ForceNow; }
 
 void InputSystem::StartSetup()
 {
-    std::lock_guard<std::mutex> l(Me->PadGate); Me->NewB = {}; Me->Snapped = false; Me->Rest.clear(); Me->Snap.clear(); Me->HitPad = -1; Me->AxisOnly = false; Me->Level = 0; Me->Step = 0;
+    std::lock_guard<std::mutex> l(Me->PadGate); Me->NewB = {}; Me->Snapped = false; Me->Rest.clear(); Me->Snap.clear(); Me->HitPad = -1; Me->AxisOnly = false; Me->Level = 0; Me->One = false; Me->Last = StepCount - 1; Me->Ran.clear(); Me->Step = 0;
+}
+void InputSystem::StartOne(const std::string& key, const std::string& text)
+{
+    std::lock_guard<std::mutex> l(Me->PadGate); const int at = Impl::StepOf(key); const bool gears = key == "g1";
+    Me->NewB = {}; for (const auto& item : Me->Cfg.Bindings()->Items) if (item.first != key && !(gears && Impl::IsGear(item.first))) Me->NewB.Set(item.first, item.second);
+    Me->Snapped = false; Me->Rest.clear(); Me->Snap.clear(); Me->HitPad = -1; Me->AxisOnly = false; Me->Level = 0; Me->One = true; Me->OneKey = key; Me->OneText = text; Me->Ran.clear(); Me->Lost.clear();
+    Me->Last = gears ? StepCount - 1 : at < 0 ? StepCount : at; Me->Step = at < 0 ? StepCount : at;
+}
+void InputSystem::Clear(const std::string& key)
+{
+    BindingMap map; for (const auto& item : Me->Cfg.Bindings()->Items) if (item.first != key && !(key == "g1" && Impl::IsGear(item.first))) map.Set(item.first, item.second);
+    Me->Cfg.SetBindings(map); Me->Cfg.Save();
+}
+std::string InputSystem::SetupText() const { std::lock_guard<std::mutex> l(Me->PadGate); const int i = Me->Step; return i < 0 ? std::string() : i < StepCount ? std::string(Steps[i].Text) : Me->OneText; }
+bool InputSystem::SetupIsOne() const { std::lock_guard<std::mutex> l(Me->PadGate); return Me->Step >= 0 && Me->One; }
+std::vector<std::string> InputSystem::TakeLost() { std::lock_guard<std::mutex> l(Me->PadGate); return std::exchange(Me->Lost, {}); }
+std::vector<std::string> InputSystem::TakePresses() { std::lock_guard<std::mutex> l(Me->StateGate); return std::exchange(Me->Presses, {}); }
+std::string InputSystem::Describe(const std::string& key, std::string* device) const
+{
+    const auto map = Me->Cfg.Bindings(); const Binding* b = map->Find(key.c_str()); if (!b) return "";
+    if (device) { *device = "not connected"; std::lock_guard<std::mutex> l(Me->PadGate); for (const Pad& p : Me->Pads) if (p.Id == b->Device) *device = p.Name; }
+    static const char* const axes[8] = { "X", "Y", "Z", "RX", "RY", "RZ", "slider 1", "slider 2" };
+    if (b->Kind == 1) return "Button " + std::to_string(b->Index + 1);
+    if (b->Kind == 2) return b->Pov == 0 ? "Hat up" : b->Pov == 9000 ? "Hat right" : b->Pov == 18000 ? "Hat down" : "Hat left";
+    return b->Index >= 0 && b->Index < 8 ? std::string("Axis ") + axes[b->Index] : "Axis";
 }
 void InputSystem::SkipStep()
 {
     std::lock_guard<std::mutex> l(Me->PadGate); if (Me->Step < 0) return;
+    if (Me->One && (Me->Step >= StepCount || Me->Last == Me->Step || std::strcmp(Steps[Me->Step].Key, "g1") == 0)) { if (Me->Ran.empty()) Me->Step = -1; else Me->Done(); return; }
     if (std::strcmp(Steps[Me->Step].Key, "g1") == 0) Me->Done(); else Me->NextStep();
 }
 void InputSystem::CancelSetup() { std::lock_guard<std::mutex> l(Me->PadGate); Me->Step = -1; }

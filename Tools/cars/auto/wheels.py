@@ -4,10 +4,11 @@ from lib import *
 TY = dict(col=(.020, .020, .021), mat=(.86, 0, RUBBER))
 
 
-def text_mesh(s, size, depth, step=.0009):
+def text_mesh(s, size, depth, step=.0009, bold=0):
     """Letters as flat outlines from Blender's own font: points and triangles, and the outlines."""
     c = bpy.data.curves.new('t', 'FONT')
     c.body, c.size, c.align_x, c.align_y, c.resolution_u = s, size, 'CENTER', 'CENTER', 3
+    c.offset, c.space_character = bold * size, 1 + bold * 2.4
     o = bpy.data.objects.new('t', c)
     bpy.context.scene.collection.objects.link(o)
     me = o.to_mesh()

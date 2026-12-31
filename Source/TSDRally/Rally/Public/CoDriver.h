@@ -1,6 +1,7 @@
-// Turns a stage's notes into spoken calls and decides when to say them. Speech comes from the voice built into Windows.
+// Turns a stage's notes into spoken calls and decides when to say them. Speech is put together from recordings that come with the game; anything they lack is spoken by the voice built into Windows.
 #pragma once
 #include "Num.h"
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,7 +20,8 @@ class RALLYCORE_API CoDriver
 public:
     struct Call { double S; std::string Text; };
 
-    CoDriver();
+    /// recordings: the file made by Tools/voice.py. Without it the Windows voice says everything.
+    explicit CoDriver(std::filesystem::path recordings = {});
     /// Waits for the phrase being spoken into memory, usually well under half a second.
     ~CoDriver();
     CoDriver(const CoDriver&) = delete;
@@ -46,6 +48,8 @@ public:
     SpeechClip Clip(const std::string& text) const;
     /// Empty when all is well; otherwise why there is no voice.
     std::string Error() const;
+    /// How many phrases had to be spoken by the Windows voice.
+    int Spoken() const;
 
 private:
     struct Impl;

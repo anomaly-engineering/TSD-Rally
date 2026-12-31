@@ -47,6 +47,7 @@ struct SettingsData
     Shared<bool> MirrorWorldX = false;              // flips yaw/roll direction seen by motion software
     Shared<float> FfbGain = 0.30f;
     Shared<bool> FfbInvert = false;
+    Shared<bool> FfbOn = false, FfbChecked = false;  // switched on by the player, and which way it turns was measured on this wheel
     Shared<int> WheelDegrees = 540;                 // steering range set in Pit House
     Shared<int> CarDegrees = 540;                   // lock to lock of the virtual car
     Shared<float> Volume = 0.5f;
@@ -91,6 +92,10 @@ public:
     /// The current bindings; never null, and never changed after being handed out.
     std::shared_ptr<const BindingMap> Bindings() const;
     void SetBindings(BindingMap map);
+    /// Keyboard keys the player changed: action name to key name, empty for none. Actions not listed use their standard key.
+    using KeyList = std::vector<std::pair<std::string, std::string>>;
+    KeyList Keys() const;
+    void SetKeys(KeyList list);
 
     /// Test runs use their own port and no sound; what gets saved keeps the real values.
     void UseForTest(int port);
@@ -101,6 +106,7 @@ private:
     mutable std::mutex Gate;                        // held only briefly
     std::mutex SaveGate;                            // held during disk writes
     std::shared_ptr<const BindingMap> Bound;
+    KeyList KeyNames;
     std::unique_ptr<Extra> Unknown;
     std::wstring Path;
     bool Testing = false;

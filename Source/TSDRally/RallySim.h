@@ -61,9 +61,25 @@ public:
 
 	/// The menu and the pause screen: rows of choices, worked with the arrow keys, Enter or the mouse.
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
-	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; };
+	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
+	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch };
 	TArray<FRow> Rows() const;
 	int32 Row = 0; bool bQuit = false, bGarage = false;
+
+	/// Everything that can be given a key or a button. Id is the name in the settings file; Wheel the name of the binding, null if it cannot be on a wheel.
+	struct FAction { const char* Id; const TCHAR* Name; const char* Wheel; FKey Key; int32 Tab; const TCHAR* Hint; };
+	static const TArray<FAction>& Actions();
+	bool bControls = false; int32 Tab = 0, Col = 0;  // the controls page, its section, and the column: 0 keyboard, 1 wheel
+	int32 Listen = -1;                               // the action that waits for a key
+	FString Note;                                    // what the last change on the page did
+	FKey KeyOf(const char* Id) const;
+	FString KeyName(const char* Id) const;           // for texts: "Esc", "Space bar", or "no key"
+	FString ControlHelp() const;
+	void OpenControls(bool bOpen);
+	void Act(const std::string& Id);                 // does what the key or button is for
+	float TestSteer = 0;                             // for checking pictures: turns the wheels without driving
+
 	void Rebuild();                                  // same road, other car or drivetrain
 	void Pick(int32 InRow, int32 Option);            // garage: sets a row straight to one of its options
 	void Press();                                    // does what the chosen row says
@@ -79,6 +95,9 @@ public:
 	static FString Clock(double T);
 
 private:
+	TArray<FKey> KeyNow;                             // as Actions()
+	std::string ForceSaid; void ResetDefaults(); int32 SureReset = 0; bool bSetupWas = false;
+	void LoadKeys(); void KeepKeys(); void SetKey(int32 A, const FKey& K); void Begin(int32 A); void ClearCell(); void Adjust(int32 InRow, int32 Dir);
 	void Run();
 	rally::Controls ReadControls(float Dt);
 	void FeedSound();
@@ -92,7 +111,7 @@ private:
 	std::unique_ptr<rally::Car> Car; std::unique_ptr<rally::Tsd> Score;
 	double RunTime = 0, LapTime = 0; bool Finished = false; float AutoSteer = 0, Stuck = 0;
 	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
-	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false;
+	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false; bool bVoiceTold = false;
 	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Rally];
 	std::atomic<float> FfbRaw{ 0 }, FfbImpact{ 0 }, SteerNow{ 0 };
 	std::thread Thread; std::atomic<bool> Quit{ false }, TelOn{ true }; bool Testing = false; int32 Seeds = 0;

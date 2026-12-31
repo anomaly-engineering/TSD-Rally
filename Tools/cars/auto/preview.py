@@ -120,12 +120,15 @@ def place(parts):
                 objs.append(o)
         elif n == 'Steer':
             o = to_blender(n, p, material)
-            o.location, o.rotation_euler = (-.36, .02, .272), (.36, 0, 0)
+            k = S.sc or (1, 1, 1)
+            o.location, o.rotation_euler, o.scale = (-.36 * k[0], .02 * k[2], .272 * k[1]), (-.36, 0, 0), (k[0],) * 3
             objs.append(o)
         else:
             objs.append(to_blender(n, p, material))
             if big:
-                objs[-1].scale = (S.sc[0], S.sc[2], S.sc[1])
+                objs[-1].scale = (S.sc[0], S.sc[2], S.sc[0] if n == 'Crew' else S.sc[1])      # people are not stretched upwards
+                if n == 'Crew':
+                    objs[-1].location.z = .665 * (S.sc[1] - S.sc[0])
     return objs
 
 
@@ -181,7 +184,7 @@ def show(parts, name, views=('front34', 'side', 'rear34', 'high'), res=(960, 600
             if o.name.startswith('Crew'):
                 o.hide_render = v == 'eye'
         if v == 'eye':
-            cam.location, cam.rotation_euler, cam.data.angle = (-.36, -.46, .625), (math.radians(90 - 4), 0, 0), math.radians(88)
+            cam.location, cam.rotation_euler, cam.data.angle = (-.36, -.56, .635), (math.radians(90 - 7), 0, 0), math.radians(88)
             cam.data.clip_start = .02
         else:
             a, d, h, (ax, ay, az), lens = VIEWS[v]
@@ -234,7 +237,7 @@ def bake(parts, reach=.30, samples=96):
             if n in ('Wheel', 'Caliper'):
                 o.location = (.781, 1.15, -.155)
             if n == 'Steer':
-                o.location, o.rotation_euler = (-.36, .02, .272), (.36, 0, 0)
+                o.location, o.rotation_euler = (-.36, .02, .272), (-.36, 0, 0)
             objs[n] = o
     for n, o in objs.items():
         for k, q in objs.items():  # people only shade themselves; wheels turn, so the body does not shade them

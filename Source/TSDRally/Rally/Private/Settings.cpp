@@ -231,7 +231,7 @@ template <class S, class F> void Fields(S& s, F f)
     f("InvertLateralG", s.InvertLateralG); f("InvertLongitudinalG", s.InvertLongitudinalG); f("InvertSuspension", s.InvertSuspension); f("MirrorWorldX", s.MirrorWorldX);
     f("FfbGain", s.FfbGain); f("FfbInvert", s.FfbInvert); f("WheelDegrees", s.WheelDegrees); f("CarDegrees", s.CarDegrees);
     f("Volume", s.Volume); f("FovDegrees", s.FovDegrees); f("Car", s.Car); f("AutoGearbox", s.AutoGearbox); f("CoDriver", s.CoDriver);
-    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel);
+    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbChecked", s.FfbChecked);
 }
 template <class B, class F> void BindingFields(B& b, F f)
 { f("Device", b.Device); f("Kind", b.Kind); f("Index", b.Index); f("Rest", b.Rest); f("Full", b.Full); f("Pov", b.Pov); }
@@ -287,9 +287,12 @@ void Settings::SetBindings(BindingMap map)
     auto p = std::make_shared<const BindingMap>(std::move(map)); std::lock_guard<std::mutex> l(Gate); Bound = std::move(p); Unknown->Bindings.clear();
 }
 
+Settings::KeyList Settings::Keys() const { std::lock_guard<std::mutex> l(Gate); return KeyNames; }
+void Settings::SetKeys(KeyList list) { std::lock_guard<std::mutex> l(Gate); KeyNames = std::move(list); }
+
 bool Settings::FromJson(const std::string& text)
 {
-    Node root; SettingsData data; BindingMap map; auto extra = std::make_unique<Extra>(); bool ok = Reader(text).Read(root);
+    Node root; SettingsData data; BindingMap map; KeyList keys; auto extra = std::make_unique<Extra>(); bool ok = Reader(text).Read(root);
     if (ok && root.Type != Kind::Object && root.Type != Kind::Null) ok = false;
     for (size_t i = 0; ok && i < root.Items.size(); i++)
     {
@@ -306,12 +309,19 @@ bool Settings::FromJson(const std::string& text)
             }
             continue;
         }
+        if (key == "Keys")
+        {
+            keys.clear(); if (v.Type == Kind::Null) continue;
+            if (v.Type != Kind::Object) { ok = false; break; }
+            for (size_t k = 0; ok && k < v.Items.size(); k++) { std::string to; ok = Get(v.Items[k], to); keys.emplace_back(v.Keys[k], to); }
+            continue;
+        }
         Fields(data, [&](const char* name, auto& field) { if (key == name) { known = true; ok = Get(v, field); } });
         if (!known) Keep(extra->Root, key, v);
     }
-    if (!ok) { data = SettingsData(); map = BindingMap(); extra = std::make_unique<Extra>(); }
+    if (!ok) { data = SettingsData(); map = BindingMap(); keys.clear(); extra = std::make_unique<Extra>(); }
     std::lock_guard<std::mutex> l(Gate);
-    static_cast<SettingsData&>(*this) = data; Bound = std::make_shared<const BindingMap>(std::move(map)); Unknown = std::move(extra); Testing = false;
+    static_cast<SettingsData&>(*this) = data; Bound = std::make_shared<const BindingMap>(std::move(map)); KeyNames = std::move(keys); Unknown = std::move(extra); Testing = false;
     return ok;
 }
 
@@ -328,6 +338,7 @@ std::string Settings::ToJson() const
         w.Close('}');
     }
     w.Close('}');
+    if (!KeyNames.empty()) { w.Key("Keys"); w.Open('{'); for (const auto& k : KeyNames) { w.Key(k.first); w.Put(k.second); } w.Close('}'); }
     for (size_t i = 0; i < Unknown->Root.Items.size(); i++) { w.Key(Unknown->Root.Keys[i]); w.Put(Unknown->Root.Items[i]); }
     w.Close('}'); return w.Out;
 }

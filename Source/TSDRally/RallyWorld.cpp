@@ -16,6 +16,7 @@ namespace
 constexpr double Verge = 7;                          // the road mesh reaches this far past the road's edge, metres
 constexpr double RowStep = 0.25, ChunkLen = 96;
 constexpr double BedSize = 14;
+constexpr double RunOut = 10;                        // past both ends the road mesh goes on this far, sinking into the land
 
 FColor Pack(double R, double G, double B, double A)
 {
@@ -107,8 +108,9 @@ void ARallyWorld::BuildRoad(UMaterialInterface* Mat)
 	const rally::Stage& S0 = *St;
 	ParallelFor(Chunks, [&](int32 C)
 	{
-		const double From = C * ChunkLen, To = FMath::Min(From + ChunkLen, (double)St->N - 2); double X, Z;
-		OnRoad(S0, (From + To) / 2, 0, X, Z); const FVector Origin = ToUE(X, S0.Y[(int)((From + To) / 2)], Z); At[C] = Origin;
+		const double Mark = C * ChunkLen, From = C == 0 ? -RunOut : Mark, To = C == Chunks - 1 ? St->N - 1 + RunOut : FMath::Min(Mark + ChunkLen, (double)St->N - 2); double X, Z;
+		auto Past = [&S0](double S) { return S < 0 ? -S : FMath::Max(0.0, S - (S0.N - 1)); };
+		OnRoad(S0, (From + To) / 2, 0, X, Z); const FVector Origin = ToUE(X, S0.Y[FMath::Clamp((int)((From + To) / 2), 0, S0.N - 1)], Z); At[C] = Origin;
 		for (int32 L = 0; L < 3; L++)
 		{
 			// Across: as a share of the road's half width on the road, then metres beyond the edge.
@@ -126,19 +128,19 @@ void ARallyWorld::BuildRoad(UMaterialInterface* Mat)
 				{
 					const double D = Cols[I].X * Hw + Cols[I].Y; OnRoad(S0, S, D, X, Z);
 					const int32 Q = (J + 1) * PW + I; Sd[Q] = FVector2D(Sc, D);
-					P[Q] = FVector3f(ToUE(X, S0.HeightSD(Sc, D, X, Z, false), Z) - Origin);
+					P[Q] = FVector3f(ToUE(X, S0.HeightSD(Sc, D, X, Z, false, Past(S)), Z) - Origin);
 				}
 			}
 			FMeshData& M = Lods[C].AddDefaulted_GetRef(); M.Screen = L == 0 ? 1.f : L == 1 ? .30f : .08f;
 			GridMesh(M, W, H, P, [&](int32 I, int32 J, FStaticMeshBuildVertex& V)
 			{
-				const FVector2D Q = Sd[(J + 1) * PW + I + 1]; const double S = Q.X, D = Q.Y, Hw = S0.HW[(int)S], Ad = FMath::Abs(D);
+				const FVector2D Q = Sd[(J + 1) * PW + I + 1]; const double S = Q.X, D = Q.Y, Hw = S0.HW[(int)S], Real = From + (To - From) * J / (H - 1), Over = Past(Real), Ad = FMath::Max(FMath::Abs(D), Over > 0 ? Over + Hw : 0);
 				// Red: snow. Green: tarmac. Blue: how far off the road. Alpha: ice on snow, wheel tracks elsewhere.
 				const double Snow = S0.Share(rally::Surf::Snow, S, D, 0.3), Tar = S0.Share(rally::Surf::Tarmac, S, D, 0.04);
 				double Loose = 0; for (int F : S0.Near(S)) { const rally::Feat& T = S0.Feats[F]; if (T.Kind == rally::FK::LooseGravel) Loose = FMath::Max(Loose, SmoothStep(T.S0, T.S0 + 3, S) * (1 - SmoothStep(T.S1 - 3, T.S1, S))); }
 				const double Track = (FMath::Abs(D - 0.35 * FMath::Sin(S / 37)) - 0.8) / 0.3, Off = SmoothStep(Hw - 0.35, Hw + 0.75, Ad + 0.35 * rally::Stage::Noise(S / 1.1, D / 0.9, 61));
 				V.Color = Pack(Snow, Tar * (1 - 0.75 * Loose), Off, FMath::Max(S0.IceAt(S, D) * Snow, (1 - Snow) * FMath::Exp(-Track * Track) * (1 - Off)));
-				V.UVs[0] = FVector2f(D, S - From);
+				V.UVs[0] = FVector2f(D, Real - Mark);
 			});
 		}
 	});

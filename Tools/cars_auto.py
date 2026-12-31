@@ -95,7 +95,29 @@ if(body){
 else if(id==11){ me=0; ro=.2; em=VC.rgb*1.0; }
 else if(id==12){ ro=.22; me=0; em=float3(1,.022,.010)*(.05+Brake*2.4); coat=.8; }
 else if(id==13){ ro=.22; me=0; coat=.8; }
-else if(id==4){ al=.004; me=0; ro=.15; float2 d=float2((p.x+.36)/.21+.5,(p.y-.459)/.074+.5); float bar=step(.08,d.x)*step(d.x,.08+.84*saturate(Revs))*step(.70,d.y)*step(d.y,.88)*step(.12,frac(d.x*24)); em=lerp(float3(.1,.6,.2),float3(1,.12,.05),step(.75,d.x))*bar*.12; dust=0; }
+else if(id==4){ // instruments; the measures are those in cars/auto/interior.py (CX, CY, DIAL, DX), U0.x evens out the stretched cabin
+ int st=clamp((int)(me+.5),0,4); al=.004; me=0; ro=.30; dust=0; float2 u=float2(p.x+.36,(p.y-.440)/max(.5,U0.x)); float3 W=float3(.115,.120,.125); // st: which set of instruments (U0.y): 0 twin, 1 three pods, 2 glass, 3 square, 4 race
+ static const float4 DL[10]={float4(-.080,0,1,0),float4(.080,0,1,1), float4(0,0,1.13,0),float4(-.104,-.006,.66,1), float4(0,0,0,0),float4(0,0,0,0), float4(0,0,1.10,1),float4(0,0,0,0), float4(0,0,0,0),float4(0,0,0,0)}; // middle, size, 0 revs or 1 speed
+ #define LN(d,w) F.ss((w)+g1*.8,max(0,(w)-g1*.8),d)
+ [unroll] for(int k=0;k<2;k++){ float4 dl=DL[st*2+k]; if(dl.z<.1) continue; float g1=gF/dl.z; bool k1=dl.w>.5; float2 d=(u-dl.xy)/dl.z; float r=length(d), a=atan2(d.x,d.y), t=(a+2.2)/4.4, n=k1?6:8, v=k1?saturate(Speed/240):saturate(Tach/8);
+  float in1=step(-.004,t)*step(t,1.004)*step(r,.0445), mj=abs(frac(t*n+.5)-.5)/n*4.4*r, mn=abs(frac(t*n*4+.5)-.5)/(n*4)*4.4*r; bool hot=!k1&&t*8>RedAt;
+  float tick=max(LN(mj,.00065)*step(.0375,r)*step(r,.0432),LN(mn,.00030)*step(.0405,r)*step(r,.0432)); float3 tc=hot?float3(.26,.018,.010):W;
+  em+=tc*tick*in1; if(hot) em+=float3(.16,.012,.008)*in1*step(.0437,r)*step(r,.0445);
+  em+=(hot?float3(.20,.015,.01):float3(.030,.050,.060))*in1*step(t,v)*step(.0350,r)*step(r,.0362); // a thin arc follows the needle
+  float an=-2.2+4.4*v; float2 dir=float2(sin(an),cos(an)); float al1=dot(d,dir), of=abs(d.x*dir.y-d.y*dir.x); em=lerp(em,float3(.42,.050,.010),LN(of,.00115*(1.15-.6*saturate(al1/.042)))*step(-.004,al1)*step(al1,.0405));
+  em+=float3(.0030,.0034,.0040)*step(r,.0450)*(1-r/.06); }
+ // revs as a bar: lying in the glass and race sets, upright in the square one
+ if(st>=2){ static const float4 BR[3]={float4(-.130,.130,.0225,.0330),float4(-.034,.036,-.1160,-.1000),float4(-.0720,.0720,.0165,.0265)}; float4 br=BR[st-2]; float2 q=st==3?u.yx:u; float t=(q.x-br.x)/(br.y-br.x), c=(q.y-br.z)/(br.w-br.z);
+  if(t>0&&t<1&&c>0&&c<1){ bool hot=t*8>RedAt; float on=step(t,saturate(Tach/8)), seg=step(.14,frac(t*(st==3?24:40))); em+=(hot?float3(.34,.020,.012):st==4?float3(.03,.22,.05):st==3?float3(.30,.115,.012):float3(.05,.15,.24))*seg*(on*.97+.05); } }
+ // gear and speed as figures
+ #define BX(q,c,h) (step(abs((q).x-(c).x),(h).x)*step(abs((q).y-(c).y),(h).y))
+ static const float3 GP[5]={float3(0,.0125,.0125),float3(.104,-.004,.0130),float3(.098,-.0095,.0170),float3(.108,.004,.0170),float3(0,-.0130,.0190)}, SP[5]={float3(0,-.0155,.0062),float3(0,-.0330,.0056),float3(-.082,-.0095,.0170),float3(0,-.0330,.0052),float3(.052,-.0090,.0092)}; // place, size
+ static const int SEG[13]={63,6,91,79,102,109,125,7,127,111,84,80,0}; int sp=(int)(Speed+.5), g=(int)round(Gear);
+ [unroll] for(int m=0;m<4;m++){ float3 pl=m==0?GP[st]:SP[st]; float hh=pl.z; float2 c=pl.xy+(m==0?float2(0,0):float2((m-2)*hh*1.69,0)), q=(u-c)/hh; q.x-=q.y*.10; int dg=m==0?(g<0?11:g==0?10:min(g,9)):m==1?(sp>=100?(sp/100)%10:12):m==2?(sp>=10?(sp/10)%10:12):sp%10; int b=SEG[dg]; float w=.10,o=0;
+  if(b&1) o=max(o,BX(q,float2(0,.9),float2(.42,w))); if(b&2) o=max(o,BX(q,float2(.5,.45),float2(w,.36))); if(b&4) o=max(o,BX(q,float2(.5,-.45),float2(w,.36))); if(b&8) o=max(o,BX(q,float2(0,-.9),float2(.42,w)));
+  if(b&16) o=max(o,BX(q,float2(-.5,-.45),float2(w,.36))); if(b&32) o=max(o,BX(q,float2(-.5,.45),float2(w,.36))); if(b&64) o=max(o,BX(q,float2(0,0),float2(.42,w))); em+=(m==0?float3(.30,.115,.012):W*1.3)*o; }
+ // shift lights along the top
+ float ix=(u.x+(st==4?.0600:.0275))/(st==4?.0120:.0055); if(st==0||st==4) em+=step(0,ix)*step(ix,10)*step(.18,frac(ix))*step(abs(u.y-.0335),.0017)*(floor(ix)/10<(Revs-.55)/.42?(ix>8?float3(.30,.015,.010):ix>5?float3(.26,.15,.01):float3(.03,.22,.05)):.004); }
 else if(id==5||id==23){ // rubber
  float a=atan2(p.y,p.z), rr=length(p.yz); bool ty=id==5||(rr<.34&&rr>.19); if(ty){ float dm=saturate(Dirt*(.45+.9*F.fbm(float2(a*5,p.x*22)))*lerp(.7,1,F.ss(.300,.316,rr))*F.ss(.312,.324,rr+.012*step(rr,.31))); al=lerp(al,lerp(float3(.15,.115,.078),float3(.60,.64,.70),Snow),F.ss(.15,.95,dm)*.6); float bl=F.ss(.10,.8,Dirt*F.fbm(float2(a*9,rr*30))); al=lerp(al,lerp(float3(.12,.095,.066),float3(.5,.54,.6),Snow),bl*.35); dust=0; }
  b+=F.vn3(p*800)*.06*NEAR(.0016); }
@@ -154,7 +176,7 @@ def body():
     ins, nw = common(m)
     liv = node(m, unreal.MaterialExpressionTextureObjectParameter, -1200, 660, parameter_name="Livery", texture=unreal.load_asset(OUT + "/Decal0"), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
     ins.append(("Liv", liv, ""))
-    for i, (pin, n, v) in enumerate((("Brake", "Brake", 0), ("Dirt", "Dirt", .35), ("Snow", "Snow", 0), ("Glow", "Glow", 6000), ("Revs", "Revs", 0), ("Pat", "Pattern", 0), ("Metal", "Metal", .35), ("In", "Inside", 0))):
+    for i, (pin, n, v) in enumerate((("Brake", "Brake", 0), ("Dirt", "Dirt", .35), ("Snow", "Snow", 0), ("Glow", "Glow", 6000), ("Revs", "Revs", 0), ("Pat", "Pattern", 0), ("Metal", "Metal", .35), ("In", "Inside", 0), ("Speed", "Speed", 0), ("Gear", "Gear", 0), ("Tach", "Tach", 0), ("RedAt", "RedAt", 7))):
         ins.append((pin, scalar(m, 760 + 60 * i, n, v), ""))
     for i, (n, v) in enumerate((("ColA", (.008, .045, .24, 1)), ("ColB", (.70, .71, .72, 1)), ("ColC", (.80, .19, .015, 1)))):
         ins.append((n, node(m, unreal.MaterialExpressionVectorParameter, -1500, 1300 + i * 200, parameter_name=n, default_value=unreal.LinearColor(*v)), ""))
