@@ -62,7 +62,7 @@ Stage::Stage(std::string name, std::string blurb, Surf road, const std::vector<S
     : Name(std::move(name)), Blurb(std::move(blurb)), Road(road), Feats(std::move(feats)), Parts(std::move(parts))
 {
     std::vector<double> k; for (auto& g : segs) for (int i = 0; i < g.Len; i++) k.push_back(g.Ang * HalfTurn / 180 / g.Len);
-    N = (int)k.size(); FinishS = N - 90;
+    N = (int)k.size(); FinishS = N - RunOff(Name);
     // Box blur twice: gives clothoid-like corner entries.
     for (int pass = 0; pass < 2; pass++)
     {
@@ -80,7 +80,7 @@ Stage::Stage(std::string name, std::string blurb, Surf road, const std::vector<S
         for (auto& f : Feats) if (f.Kind == FK::Jump) e += JumpH * f.Amp * SmoothStep(f.S0, f.S0 + 22, i) * (1 - SmoothStep(f.S0 + 23, f.S0 + 23 + f.Lam * JumpL, i));
         Y[i] = (float)e;
     }
-    IndexFeats(); BuildGrid(hills); BuildNotes(); PlantTrees(treeDensity);
+    IndexFeats(); BuildGrid(hills); BuildNotes(); PlantTrees(treeDensity); PutFences();
 }
 
 void Stage::BuildGrid(double hills)
@@ -142,6 +142,28 @@ void Stage::PlantTrees(double density)
         Contact ct; Tree t{ (float)px, (float)Height(px, pz, ct), (float)pz, (float)(0.7 + 0.75 * R01(i, j, 15)) };
         treeHash[HashKey(px, pz)].push_back((int)Trees.size()); Trees.push_back(t);
     }
+}
+
+void Stage::At(double s, double d, double& x, double& z) const
+{
+    s = Clampd(s, 0, N - 1.001); const int i = (int)s; const double t = s - i, h = H[i] + (H[i + 1] - H[i]) * t;
+    x = X[i] + (X[i + 1] - X[i]) * t + std::cos(h) * d; z = Z[i] + (Z[i + 1] - Z[i]) * t + std::sin(h) * d;
+}
+
+/// Crowd barriers and arches at the start and the finish, and a row across the road where it ends.
+void Stage::PutFences()
+{
+    if (Name == MapName(Lab)) return;
+    const double len = 2.32; Contact ct;
+    auto put = [&](Fence::Sort kind, double s0, double d0, double s1, double d1, float r, float high, float give, int side)
+    {
+        Fence f{}; f.Kind = kind; At(s0, d0, f.Ax, f.Az); At(s1, d1, f.Bx, f.Bz); f.S = (s0 + s1) / 2; f.R = r; f.Give = give; f.Side = side;
+        f.Top = (float)std::max(Height(f.Ax, f.Az, ct, false), Height(f.Bx, f.Bz, ct, false)) + high; Fences.push_back(f);
+    };
+    auto row = [&](double from, double to) { for (int q = -1; q <= 1; q += 2) for (double s = from; s + len <= to; s += len) put(Fence::Barrier, s, q * (HW[(int)s] + 2.7), s + len, q * (HW[(int)(s + len)] + 2.7), 0.05f, 1.1f, 0.85f, q); };
+    auto arch = [&](double s) { for (int q = -1; q <= 1; q += 2) { const double w = ArchWide(HW[(int)s]), d = q * 5.75 * w; put(Fence::ArchLeg, s, d, s, d, (float)(0.55 * (1 + w) / 2), 5.4f, 0.45f, q); } };
+    row(StartS - 21, StartS + 26); arch(StartS + 2); row(FinishS - 34, FinishS + 24); arch(FinishS + 1);
+    const double e = FinishS + RunOff(Name) - 6; const int many = (int)std::ceil(2 * (HW[(int)e] + 1.6) / len); for (int i = 0; i < many; i++) put(Fence::Barrier, e, (i - many / 2.0) * len, e, (i + 1 - many / 2.0) * len, 0.05f, 1.1f, 0.85f, 0);
 }
 
 /// Project a world point on the road: nearest sample n, distance s, signed offset d (+ = right).
@@ -268,6 +290,8 @@ double Stage::Height(double x, double z, Contact& c, bool fine) const
     case Surf::Ice: set(0.24f, 0.085f, 0.105f, 0.82f, 0.011f); break;
     default: set(0.80f, 0.115f, 0.135f, 0.97f, 0.065f); break;
     }
+    // Rubber that slides over wet tarmac loses more than it does on a dry road.
+    if (Wet) { c.Mu *= Soaked(c.Type); if (c.Type == Surf::Tarmac) c.Slide = 0.83f; }
     return HeightSD(s, d, x, z, fine, over);
 }
 const std::string* Stage::FeatureAt(double s) const { for (auto& f : Feats) if (!f.Name.empty() && s >= f.S0 - 1 && s <= f.S1 + 1) return &f.Name; return nullptr; }
@@ -280,7 +304,7 @@ const char* Stage::MapBlurb(int id) { return blurbs[id]; }
 /// Random rally stage, 7 to 12 km. Map 0 gravel, 1 tarmac, 2 snow, 3 all of them in random order with a kilometre of both surfaces mixed between.
 /// The heading stays within 80 degrees of one direction, so the road can never cross itself; layouts whose bends come too close are thrown away.
 /// The order in which random numbers are drawn matters: it is what makes a seed give the same road as in the original game.
-std::unique_ptr<Stage> Stage::Generate(int map, int seed, int pace)
+std::unique_ptr<Stage> Stage::Generate(int map, int seed, int pace, bool wet)
 {
     NetRandom r(seed * 5 + map); auto R = [&r](double a, double b) { return a + (b - a) * r.NextDouble(); };
     static const char* const kinds[] = { "GRAVEL", "TARMAC", "SNOW" };
@@ -326,7 +350,7 @@ std::unique_ptr<Stage> Stage::Generate(int map, int seed, int pace)
                 [&](double a) { return Feat{ FK::Ice, a, a + R(40, 55), 0, 1, r.Next(2) * 2 - 1 }; }, F(FK::Potholes, 35, 45, 0.045, 1.8, 1.8) });
             start = s;
         }
-        Go(200, 0); if (s - 102 < 7000 || s - 102 > 12000 || !Clear(segs)) continue;
+        Go(200 + 110, 0); if (s - 212 < 7000 || s - 212 > 12000 || !Clear(segs)) continue;
         double p1 = R(0, 6), p2 = R(0, 6), p3 = R(0, 6); std::function<double(double)> elev;
         if (map == 0) elev = [=](double x) { x /= wave; return 5.5 * std::sin(x / 97 + p1) + 1.3 * std::sin(x / 33 + p2) + 0.17 * std::sin(x / 9.5) + 14 * std::sin(x / 900 + p3); };
         else if (map == 1) elev = [=](double x) { x /= wave; return 95 * (std::sin(x / 2300 + p3) - std::sin(p3)) + 2.2 * std::sin(x / 88 + p1) + 0.5 * std::sin(x / 27 + p2); };
@@ -334,7 +358,7 @@ std::unique_ptr<Stage> Stage::Generate(int map, int seed, int pace)
         else elev = [=](double x) { x /= wave; return 4.6 * std::sin(x / 101 + p1) + 1.1 * std::sin(x / 35 + p2); };
         static const double hills[] = { 26, 55, 30, 28 }, trees[] = { 0.58, 0.30, 0.50, 0.46 }; Surf first = parts[0].Road; if (map < 3) parts.clear();
         std::unique_ptr<Stage> st(new Stage(names[map], blurbs[map], first, segs, (map == 0 ? 3.1f : map == 3 ? 3.3f : 3.4f) + 0.2f * (float)(open - 1), elev, std::move(feats), hills[map], trees[map], nullptr, std::move(parts)));
-        Tsd::Lay(*st, seed, pace); return st;
+        st->Wet = wet && map != 2; Tsd::Lay(*st, seed, pace); return st;
     }
 }
 /// True when no two bends of the road come within 32 m of each other.
@@ -346,17 +370,17 @@ bool Stage::Clear(const std::vector<Seg>& segs)
     return true;
 }
 
-std::unique_ptr<Stage> Stage::Make(int id, int seed, int pace)
+std::unique_ptr<Stage> Stage::Make(int id, int seed, int pace, bool wet)
 {
-    if (id != Lab) return Generate(id, seed, pace);
+    if (id != Lab) return Generate(id, seed, pace, wet);
     std::vector<Feat> lab{ { FK::Smooth, 0, 1000, 0 } }; double p = GridS + 57;
     auto Add = [&](FK k, double len, double amp, double lam, int side, const char* n) { lab.push_back({ k, p, p + len, amp, lam, side, n }); p += len + 35; };
     Add(FK::Joints, 60, 0.016, 6, 0, "ROAD JOINTS"); Add(FK::Washboard, 50, 0.010, 0.5, 0, "FINE WASHBOARD  0.5 m"); Add(FK::Washboard, 50, 0.020, 1.2, 0, "COARSE WASHBOARD  1.2 m");
     Add(FK::Ridge, 50, 0.040, 5, -1, "LEFT WHEELS ONLY"); Add(FK::Ridge, 50, 0.040, 5, 1, "RIGHT WHEELS ONLY"); Add(FK::Cobbles, 60, 0.022, 0.32, 0, "COBBLES");
     Add(FK::Potholes, 60, 0.060, 1.8, 0, "POTHOLES"); Add(FK::Stones, 60, 0.040, 0.9, 0, "STONES"); Add(FK::LooseGravel, 80, 0, 1, 0, "LOOSE GRAVEL - BRAKE OR SPIN HERE"); Add(FK::Jump, 45, 1.7, 9, 0, "JUMP AND LANDING");
     double skid = p + 20; lab[0] = { FK::Smooth, 0, skid + 260, 0 }; lab.push_back({ FK::Smooth, skid, skid + 200, 0, 1, 0, "SKIDPAD - SLIDES AND DONUTS" });
-    return std::unique_ptr<Stage>(new Stage(names[Lab], blurbs[Lab], Surf::Tarmac, { { skid + 260, 0 } }, 4.5f, [](double) { return 0.0; }, lab, 14, 0.22,
-        [skid](double s) { return (float)(4.5 + 14 * SmoothStep(skid - 15, skid + 20, s) * (1 - SmoothStep(skid + 190, skid + 215, s))); }, {}));
+    std::unique_ptr<Stage> st(new Stage(names[Lab], blurbs[Lab], Surf::Tarmac, { { skid + 260, 0 } }, 4.5f, [](double) { return 0.0; }, lab, 14, 0.22,
+        [skid](double s) { return (float)(4.5 + 14 * SmoothStep(skid - 15, skid + 20, s) * (1 - SmoothStep(skid + 190, skid + 215, s))); }, {})); st->Wet = wet; return st;
 }
 
 // ---- average speeds and scoring
@@ -385,7 +409,7 @@ void Tsd::Lay(Stage& st, int seed, int pace)
     NetRandom r(seed ^ 0x5D3); auto R = [&r](double a, double b) { return a + (b - a) * r.NextDouble(); }; int n = st.N; std::vector<double> easy(n), hard(n);
     auto Profile = [&](std::vector<double>& v, double q)
     {
-        for (int i = 0; i < n; i++) { Surf l = st.LowRoad(i); double mu = l == Surf::Tarmac ? 0.95 : l == Surf::Snow ? 0.52 : 0.7; v[i] = std::min(top * std::min(q, 1.1), q * std::sqrt(mu * 0.62 * 9.81 * 0.67 / std::max((double)std::abs(st.K[i]), 1e-4))); }
+        for (int i = 0; i < n; i++) { double mu = st.GripAt(i); v[i] = std::min(top * std::min(q, 1.1), q * std::sqrt(mu * 0.62 * 9.81 * 0.67 / std::max((double)std::abs(st.K[i]), 1e-4))); }
         for (int i = 1; i < n; i++) v[i] = std::min(v[i], std::sqrt(v[i - 1] * v[i - 1] + 2 * 2.6 * q));
         for (int i = n - 2; i >= 0; i--) v[i] = std::min(v[i], std::sqrt(v[i + 1] * v[i + 1] + 2 * 3.2 * q));
     };
@@ -398,7 +422,7 @@ void Tsd::Lay(Stage& st, int seed, int pace)
         bool snow = st.LowRoad((int)at) == Surf::Snow || st.LowRoad((int)std::min(end, n - 1.0)) == Surf::Snow;
         int k = (int)std::nearbyint((end - at) / t * 3.6 * R(0.74, 0.86) * pc.Times * (snow ? 0.915 - 0.015 * pace : 1) / 5) * 5; k = Clampi(k, 35, pace == 3 ? 150 : 145);
         // Twisty parts of a stretch put anyone behind for a while. Keep the speed low enough that a tidy driver is never more than about three seconds down.
-        auto Lag = [&](double kmh) { double lag = 0, most = 0; for (int i = (int)at; i < (int)end; i++) { lag = std::max(0.0, lag + 1 / (hard[i] * (st.LowRoad(i) == Surf::Snow ? 0.86 : 0.93)) - 3.6 / kmh); most = std::max(most, lag); } return most; };
+        auto Lag = [&](double kmh) { double lag = 0, most = 0; for (int i = (int)at; i < (int)end; i++) { lag = std::max(0.0, lag + 1 / (hard[i] * (st.LowRoad(i) == Surf::Snow ? 0.86 : st.Wet && st.LowRoad(i) == Surf::Tarmac ? 0.93 - 0.02 * pace : 0.93)) - 3.6 / kmh); most = std::max(most, lag); } return most; };
         while (k > 35 && (Lag(k) > (snow ? 2.2 : 3.2) || k == was)) k -= 5;
         if (k == was) k += 5; casts.push_back({ at, k }); was = k; at = end;
     }

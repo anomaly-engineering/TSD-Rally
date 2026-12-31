@@ -63,9 +63,9 @@ public:
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
 	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
 	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
-	enum EDo { DoNone, DoSetup, DoReset, DoSwitch };
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo };
 	TArray<FRow> Rows() const;
-	int32 Row = 0; bool bQuit = false, bGarage = false;
+	int32 Row = 0; bool bQuit = false, bGarage = false, bHowTo = false;     // bHowTo: the player asks for the film
 
 	/// Everything that can be given a key or a button. Id is the name in the settings file; Wheel the name of the binding, null if it cannot be on a wheel.
 	struct FAction { const char* Id; const TCHAR* Name; const char* Wheel; FKey Key; int32 Tab; const TCHAR* Hint; };
@@ -78,10 +78,13 @@ public:
 	FString ControlHelp() const;
 	void OpenControls(bool bOpen);
 	void Act(const std::string& Id);                 // does what the key or button is for
+	/// For filming (RallyFilm): from 0 on the simulation follows this clock instead of the real one; FilmDone says how far it has got. FilmPace: times the speed the auto-driver aims for.
+	std::atomic<double> FilmTime{ -1 }, FilmDone{ 0 }; std::atomic<float> FilmPace{ 1 };
 	float TestSteer = 0;                             // for checking pictures: turns the wheels without driving
 
 	void Rebuild();                                  // same road, other car or drivetrain
 	void Pick(int32 InRow, int32 Option);            // garage: sets a row straight to one of its options
+	bool OnHowTo() const;                            // the chosen row is the film
 	void Press();                                    // does what the chosen row says
 	void Turn(int32 Dir);                            // changes the chosen row's value
 	/// Once a frame: a new road is only built when the choice has stood still for a moment.
@@ -105,7 +108,7 @@ private:
 	std::shared_ptr<rally::Stage> Fetch(int32 Id);
 	void Ahead(int32 Id);
 	int32 NewSeed();
-	int32 NextMap = 0; double LoadAt = 0;
+	int32 NextMap = 0, NextSeed = 0; double LoadAt = 0; bool Rainy(int32 Id) const { return Cfg.Weather == 1 && Id != 2; }
 
 	FCriticalSection Gate;                           // guards Car, Score and the fields below it
 	std::unique_ptr<rally::Car> Car; std::unique_ptr<rally::Tsd> Score;

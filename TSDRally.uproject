@@ -6,6 +6,7 @@
 	"Modules": [ { "Name": "TSDRally", "Type": "Runtime", "LoadingPhase": "Default", "AdditionalDependencies": [ "Engine" ] } ],
 	"Plugins": [
 		{ "Name": "ProceduralMeshComponent", "Enabled": true },
+		{ "Name": "WmfMedia", "Enabled": true },
 		{ "Name": "GeometryProcessing", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "ModelContextProtocol", "Enabled": true, "TargetAllowList": [ "Editor" ] },

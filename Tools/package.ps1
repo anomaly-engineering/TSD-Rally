@@ -7,5 +7,7 @@ $from = "$stage\Windows"; $to = "$root\Game"
 robocopy $from $to /MIR /XD "$to\TSDRally\Saved" /XF dirtrally2.exe /NFL /NDL /NJH /NJS /NP | Out-Null
 # SimHub finds the game by the name of its program, so the program carries the name of the rally game whose telemetry it speaks.
 $bin = "$to\TSDRally\Binaries\Win64"; Move-Item "$bin\TSDRally.exe" "$bin\dirtrally2.exe" -Force; Remove-Item "$to\TSDRally.exe" -Force -ErrorAction SilentlyContinue
+# The film that explains the game also lies right beside it, to watch or pass on without starting anything.
+$film = "$to\TSDRally\Content\Rally\Film\TSD Rally - How to play.mp4"; if (Test-Path $film) { Copy-Item $film $to -Force } else { 'no film in this build: run Tools\film\film.ps1 first' }
 "done: $bin\dirtrally2.exe"; "$([Math]::Round((Get-ChildItem $to -Recurse -File | Measure-Object Length -Sum).Sum / 1GB, 2)) GB"
 exit 0

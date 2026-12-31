@@ -14,6 +14,7 @@ OUT, SRC, TMP = "/Game/Rally/Cars", __import__("os").path.expanduser("~/TSDRally
 F1, F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
 
 exec(open(__import__("os").path.expanduser("~/TSDRally/Tools/cars/dents.py").replace("\\", "/")).read())
+exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Tools/cars/dirt.py").read())
 
 
 def fresh(name):
@@ -69,8 +70,8 @@ Fn F; float3 p=float3(LP.y,LP.z,-LP.x)*.01, q=normalize(float3(LN.y,LN.z,-LN.x))
 float gF=max(length(ddx(p)),length(ddy(p)));
 """
 
-BODY = HEAD + r"""
-float3 al=VC.rgb; float ro=U0.x, me=U0.y, ao=lerp(.25,1,VA); float3 em=0, b=0; float coat=0, side=F.ss(.545,.56,abs(q.x)); bool body=id==1||id==8||id==10||id==14; float dust=1;
+BODY = HEAD + DIRT_HEAD + r"""
+float3 al=VC.rgb; float ro=U0.x, me=U0.y, ao=lerp(.25,1,VA); float3 em=0, b=0; float coat=0, side=F.ss(.545,.56,abs(q.x)); bool body=id==1||id==8||id==10||id==14;
 #define NEAR(size) saturate(1.6-gF*3.2/(size))
 if(body){
  coat=1; ro=.36; me=Metal; al=id==14?ColB:ColA; float film=0;
@@ -96,7 +97,7 @@ else if(id==11){ me=0; ro=.2; em=VC.rgb*1.0; }
 else if(id==12){ ro=.22; me=0; em=float3(1,.022,.010)*(.05+Brake*2.4); coat=.8; }
 else if(id==13){ ro=.22; me=0; coat=.8; }
 else if(id==4){ // instruments; the measures are those in cars/auto/interior.py (CX, CY, DIAL, DX), U0.x evens out the stretched cabin
- int st=clamp((int)(me+.5),0,4); al=.004; me=0; ro=.30; dust=0; float2 u=float2(p.x+.36,(p.y-.440)/max(.5,U0.x)); float3 W=float3(.115,.120,.125); // st: which set of instruments (U0.y): 0 twin, 1 three pods, 2 glass, 3 square, 4 race
+ int st=clamp((int)(me+.5),0,4); al=.004; me=0; ro=.30; float2 u=float2(p.x+.36,(p.y-.440)/max(.5,U0.x)); float3 W=float3(.115,.120,.125); // st: which set of instruments (U0.y): 0 twin, 1 three pods, 2 glass, 3 square, 4 race
  static const float4 DL[10]={float4(-.080,0,1,0),float4(.080,0,1,1), float4(0,0,1.13,0),float4(-.104,-.006,.66,1), float4(0,0,0,0),float4(0,0,0,0), float4(0,0,1.10,1),float4(0,0,0,0), float4(0,0,0,0),float4(0,0,0,0)}; // middle, size, 0 revs or 1 speed
  #define LN(d,w) F.ss((w)+g1*.8,max(0,(w)-g1*.8),d)
  [unroll] for(int k=0;k<2;k++){ float4 dl=DL[st*2+k]; if(dl.z<.1) continue; float g1=gF/dl.z; bool k1=dl.w>.5; float2 d=(u-dl.xy)/dl.z; float r=length(d), a=atan2(d.x,d.y), t=(a+2.2)/4.4, n=k1?6:8, v=k1?saturate(Speed/240):saturate(Tach/8);
@@ -119,35 +120,27 @@ else if(id==4){ // instruments; the measures are those in cars/auto/interior.py 
  // shift lights along the top
  float ix=(u.x+(st==4?.0600:.0275))/(st==4?.0120:.0055); if(st==0||st==4) em+=step(0,ix)*step(ix,10)*step(.18,frac(ix))*step(abs(u.y-.0335),.0017)*(floor(ix)/10<(Revs-.55)/.42?(ix>8?float3(.30,.015,.010):ix>5?float3(.26,.15,.01):float3(.03,.22,.05)):.004); }
 else if(id==5||id==23){ // rubber
- float a=atan2(p.y,p.z), rr=length(p.yz); bool ty=id==5||(rr<.34&&rr>.19); if(ty){ float dm=saturate(Dirt*(.45+.9*F.fbm(float2(a*5,p.x*22)))*lerp(.7,1,F.ss(.300,.316,rr))*F.ss(.312,.324,rr+.012*step(rr,.31))); al=lerp(al,lerp(float3(.15,.115,.078),float3(.60,.64,.70),Snow),F.ss(.15,.95,dm)*.6); float bl=F.ss(.10,.8,Dirt*F.fbm(float2(a*9,rr*30))); al=lerp(al,lerp(float3(.12,.095,.066),float3(.5,.54,.6),Snow),bl*.35); dust=0; }
  b+=F.vn3(p*800)*.06*NEAR(.0016); }
 else if(id==6||id==28){ float2 w=p.xy*(id==28?900:560)+p.z*float2(310,520); float th=sin(w.x)*sin(w.y); float n=NEAR(.007); al*=1+.18*th*n; al*=.85+.3*F.vn(p.xz*70+p.y*40); ro=.95; b+=F.vn3(p*420)*.04*n; }
 else if(id==24){ float3 g=F.vn3(p*520)+.5*F.vn3(p*1100); float n=NEAR(.0022); b+=g*.09*n; ro=saturate(ro+.10*g.x*n); al*=1+.25*g.y*n; }
 else if(id==25){ float3 g=F.vn3(p*float3(30,160,160)); ro=saturate(ro+.05*g.x); al*=1+.06*g.y; }
 else if(id==26){ float2 c=(abs(q.z)>.6?p.xy:abs(q.x)>.6?p.zy:p.xz)*250; float2 i=floor(c); float tw=step(.5,frac((i.x+i.y)*.25)); float n=NEAR(.004); al=lerp(.020,lerp(.010,.045,tw),n); ro=lerp(.35,lerp(.28,.42,tw),n); coat=1; }
 else if(id==27){ float rr=length(p.yz); ro=saturate(ro+.10*F.vn(float2(rr*1700,1))*NEAR(.001)); al*=.85+.25*F.vn(float2(rr*420,3)); float rust=F.ss(.092,.080,rr); al=lerp(al,float3(.11,.055,.03),rust*.6); me*=1-rust*.6; ro=lerp(ro,.8,rust); }
-// road dust and mud: thick low down and behind the wheels, thin film on everything that faces up; none inside the cabin
-bool inside=U1.y>.5&&U1.y<1.5;
-if(dust>0&&(body||(!inside&&id!=11&&id!=6))){
- bool part=ax<.30&&length(p.yz)<.34&&!body; // wheels and brakes have their own middle
- float n=F.fbm(p.zy*5+p.x), low=part?.45:F.ss(.14,-.28,p.y), arch=body||!part?max(F.ss(.62,.38,length(p.zy-float2(-1.15+.10,-.155))),F.ss(.62,.38,length(p.zy-float2(1.40+.10,-.155)))):0;
- float mud=low*(.45+.9*n)+.22*arch*n+.28*F.ss(1.4,2.1,p.z)*F.fbm(p.xy*6)*F.ss(.6,.1,p.y); float sp=F.ss(.66,.74,F.vn(p.zy*140+p.x*31))*F.ss(.30,-.2,p.y); mud=saturate((mud+.45*sp*F.ss(.3,-.1,p.y))*Dirt); mud=F.ss(.10,1,mud);
- float film=saturate(Dirt*(.16+.22*n)*(.35+.65*saturate(q.y)));
- float3 mc=lerp(float3(.20,.150,.098),float3(.72,.76,.82),Snow)*(.7+.6*F.vn(p.zy*60)); float k=saturate((mud*.92+film*.35)*(body?1:.35)); al=lerp(al,mc,k); ro=lerp(ro,.9,saturate(mud+film*.30)); me*=1-k; coat*=1-saturate(mud*1.1+film*.30); }
-if(In>0&&(inside||id==6||id==4)) em+=min(al,.16)*In*(.35+.65*VA)*(.75+.25*q.y);
+""" + DIRT_BODY + r"""if(In>0&&(inside||id==6||id==4)) em+=min(al,.16)*In*(.35+.65*VA)*(.75+.25*q.y);
 if(U1.y>19.5&&U1.y<23.5){ int k=(int)(U1.y-19.9); float o=k==0?LO.y:k==1?LO.x:k==2?LOA:LO.z; em*=1-o; al*=1-.7*o; ro=lerp(ro,.8,o); }
-Rgh=clamp(ro,.05,1); Met=saturate(me); Occ=ao; Emi=em*Glow; Cot=saturate(coat); Bmp=float3(-b.z,b.x,b.y); Spc=(id==5||id==23||id==24||id==6||id==28)?.18:.5; return max(al,.0015);
+Rgh=clamp(ro,.05,1); Met=saturate(me); Occ=ao; Emi=em*Glow; Cot=saturate(coat); Bmp=float3(-b.z,b.x,b.y); Spc=lerp((id==5||id==23||id==24||id==6||id==28)?.18:.5,.18,dull); return max(al,.0015);
 """
 
 # Clear glass, thin: what is seen in it grows towards the edges. 20 windows, 21 lamp glass, 22 red lamp glass.
-GLASS = HEAD + CRACK + r"""
-float fr=pow(1-saturate(abs(dot(normalize(Vw),normalize(NW)))),5); float dirt=saturate(Dirt*F.fbm(p.zy*4+p.x*3)*(.10+.35*F.ss(.62,.45,p.y)));
-int pc=(int)(U1.y+.1); float gone=pc==10?GO.x:pc==11?GOA:(pc==12||pc==14)?GO.z:(pc==13||pc==15)?GO.y:pc==20?LO.y:pc==21?LO.x:pc==22?LOA:pc==23?LO.z:0;
-if(Side<0&&!(pc==10&&gone>.5)) clip(-1);
+GLASS = HEAD + CRACK + DIRT_HEAD + DIRT_GLASS + r"""
+float fr=pow(1-saturate(abs(dot(normalize(Vw),normalize(NW)))),5); float dirt=saturate(.15*F.fbm(p.zy*4+p.x*3)*(.10+.35*F.ss(.62,.45,p.y)));
+float gone=pc==10?GO.x:pc==11?GOA:(pc==12||pc==14)?GO.z:(pc==13||pc==15)?GO.y:pc==20?LO.y:pc==21?LO.x:pc==22?LOA:pc==23?LO.z:0;
+if(gone>.5) soil=0; Rgh=lerp(.04,.95,soil); Spc=lerp(.6,.12,soil); Emi=sc*soil*Sky; // thin glass gets no light from the sky by itself, so dust in the shade would be black if(Side<0&&!(pc==10&&gone>.5)){ if(soil<.004) clip(-1); Opa=soil; Emi=sc*Sky; return sc; } // from the inside only dirt and cracks are seen
 if(gone>.5){ float2 c=pc==10||pc==11||pc>=20?p.xy:p.zy; if(pc==10){ float web=max(K.star((c-float2(.33,.50))*float2(1,1.5),gF),.8*K.star((c-float2(-.12,.62))*float2(1,1.5),gF)); Opa=Side<0?.6*web:saturate(.18+.5*web+fr*.6); return lerp(float3(.01,.013,.013),float3(.55,.58,.60),web); } float2 ci=floor(c*14); if(F.h(ci+7)>.10) clip(-1); Opa=.35+fr*.5; return .02; }
-if(id==22){ float2 c=p.xy*180; float rib=.5+.5*sin(c.y); Opa=saturate(.50+.12*rib+fr*.5); return lerp(float3(.30,.006,.004),float3(.2,.15,.1),dirt*.5); }
-if(id==21){ Opa=saturate(.045+fr*.7+dirt*.3); return lerp(float3(.03,.03,.032),float3(.2,.15,.1),dirt); }
-float dark=p.z>.72?.45:.18; Opa=saturate(dark+fr*.8+dirt*.35); return lerp(float3(.004,.007,.007),float3(.2,.15,.1),dirt*.6);
+#define OVER(c0) { float o=1-(1-Opa)*(1-soil); float3 r=lerp(c0,sc,soil/max(o,.001)); Opa=o; Emi=sc*Sky*soil/max(o,.001); return r; }
+if(id==22){ float2 c=p.xy*180; float rib=.5+.5*sin(c.y); Opa=saturate(.50+.12*rib+fr*.5); OVER(lerp(float3(.30,.006,.004),float3(.2,.15,.1),dirt*.5)) }
+if(id==21){ Opa=saturate(.045+fr*.7+dirt*.3); OVER(lerp(float3(.03,.03,.032),float3(.2,.15,.1),dirt)) }
+float dark=p.z>.72?.45:.18; Opa=saturate(dark+fr*.8+dirt*.35); OVER(lerp(float3(.004,.007,.007),float3(.2,.15,.1),dirt*.6))
 """
 
 
@@ -176,12 +169,18 @@ def body():
     ins, nw = common(m)
     liv = node(m, unreal.MaterialExpressionTextureObjectParameter, -1200, 660, parameter_name="Livery", texture=unreal.load_asset(OUT + "/Decal0"), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
     ins.append(("Liv", liv, ""))
-    for i, (pin, n, v) in enumerate((("Brake", "Brake", 0), ("Dirt", "Dirt", .35), ("Snow", "Snow", 0), ("Glow", "Glow", 6000), ("Revs", "Revs", 0), ("Pat", "Pattern", 0), ("Metal", "Metal", .35), ("In", "Inside", 0), ("Speed", "Speed", 0), ("Gear", "Gear", 0), ("Tach", "Tach", 0), ("RedAt", "RedAt", 7))):
+    for i, (pin, n, v) in enumerate((("Brake", "Brake", 0), ("Glow", "Glow", 6000), ("Revs", "Revs", 0), ("Pat", "Pattern", 0), ("Metal", "Metal", .35), ("In", "Inside", 0), ("Speed", "Speed", 0), ("Gear", "Gear", 0), ("Tach", "Tach", 0), ("RedAt", "RedAt", 7))):
         ins.append((pin, scalar(m, 760 + 60 * i, n, v), ""))
     for i, (n, v) in enumerate((("ColA", (.008, .045, .24, 1)), ("ColB", (.70, .71, .72, 1)), ("ColC", (.80, .19, .015, 1)))):
         ins.append((n, node(m, unreal.MaterialExpressionVectorParameter, -1500, 1300 + i * 200, parameter_name=n, default_value=unreal.LinearColor(*v)), ""))
     lo = node(m, unreal.MaterialExpressionVectorParameter, -1500, 1900, parameter_name="LampsOut", default_value=unreal.LinearColor(0, 0, 0, 0))
-    ins += [("LO", lo, ""), ("LOA", lo, "A")]
+    ins += [("LO", lo, ""), ("LOA", lo, "A")] + dirt_pins(m)
+    ins += [("Part", node(m, unreal.MaterialExpressionScalarParameter, -1800, 2600, parameter_name="DirtPart", default_value=0.0, use_custom_primitive_data=True, primitive_data_index=1), "")]
+    for i, (n, v) in enumerate((("Axles", (-1.15, 1.40, 0, 0)), ("Tread", (.30, .24, .175, 0)))):
+        q = node(m, unreal.MaterialExpressionVectorParameter, -1800, 2700 + i * 200, parameter_name=n, default_value=unreal.LinearColor(*v))
+        ap = node(m, unreal.MaterialExpressionAppendVector, -1600, 2700 + i * 200)
+        link(q, "", ap, "A"), link(q, "A", ap, "B")
+        ins.append((n, ap, ""))
     dent = dents(m, custom)
     c = custom(m, -500, 0, BODY, ins, [("Rgh", F1), ("Met", F1), ("Occ", F1), ("Emi", F3), ("Cot", F1), ("Bmp", F3), ("Spc", F1)], F3)
     M.connect_material_property(c, "", P.MP_BASE_COLOR)
@@ -210,11 +209,12 @@ def glass():
     lo, go = (node(m, unreal.MaterialExpressionVectorParameter, -1500, y, parameter_name=n, default_value=unreal.LinearColor(0, 0, 0, 0)) for n, y in (("LampsOut", 900), ("GlassOut", 1100)))
     dents(m, custom, False)
     side = node(m, unreal.MaterialExpressionTwoSidedSign, -1200, 1300)
-    c = custom(m, -500, 0, GLASS, ins + [("Side", side, ""), ("LO", lo, ""), ("LOA", lo, "A"), ("GO", go, ""), ("GOA", go, "A"), ("Dirt", scalar(m, 760, "Dirt", .15), ""), ("Vw", cv, ""), ("NW", nw, "")], [("Opa", F1)], F3)
+    c = custom(m, -500, 0, GLASS, ins + [("Side", side, ""), ("LO", lo, ""), ("LOA", lo, "A"), ("GO", go, ""), ("GOA", go, "A"), ("Vw", cv, ""), ("NW", nw, "")] + dirt_pins(m, ("Wipers", 1.0), ("Sky", 1500.0)), [("Opa", F1), ("Emi", F3), ("Rgh", F1), ("Spc", F1)], F3)
     M.connect_material_property(c, "", P.MP_BASE_COLOR)
     M.connect_material_property(c, "Opa", P.MP_OPACITY)
-    M.connect_material_property(node(m, unreal.MaterialExpressionConstant, -500, 400, r=.04), "", P.MP_ROUGHNESS)
-    M.connect_material_property(node(m, unreal.MaterialExpressionConstant, -500, 460, r=.6), "", P.MP_SPECULAR)
+    M.connect_material_property(c, "Emi", P.MP_EMISSIVE_COLOR)
+    M.connect_material_property(c, "Rgh", P.MP_ROUGHNESS)
+    M.connect_material_property(c, "Spc", P.MP_SPECULAR)
     M.connect_material_property(nw, "", P.MP_NORMAL)
     M.recompile_material(m)
     LIB.save_loaded_asset(m)
@@ -251,7 +251,7 @@ def bring(name):
 
 
 if MATERIALS:
-    body(), glass()
+    dirt_map(), body(), glass()
 if MODELS:
     for name in NAMES:
         bring(name)

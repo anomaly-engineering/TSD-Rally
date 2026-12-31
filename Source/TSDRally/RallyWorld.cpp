@@ -1,4 +1,5 @@
 #include "RallyWorld.h"
+#include "RallyGate.h"
 #include "Async/ParallelFor.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -45,7 +46,7 @@ void GridMesh(FMeshData& M, int32 W, int32 H, const TArray<FVector3f>& P, TFunct
 		const FVector3f A = P[Q + 1] - P[Q - 1], B = P[Q + PW] - P[Q - PW]; FVector3f N = FVector3f::CrossProduct(A, B).GetSafeNormal();
 		if (N.Z < 0) N = -N;
 		V.TangentZ = N; V.TangentX = (A - N * FVector3f::DotProduct(A, N)).GetSafeNormal(); V.TangentY = FVector3f::CrossProduct(N, V.TangentX);
-		V.UVs[0] = FVector2f::ZeroVector; V.Color = FColor::Black;
+		V.UVs[0] = V.UVs[1] = FVector2f::ZeroVector; V.Color = FColor::Black;
 		Look(I, J, V);
 	}
 	// Unreal's front faces run clockwise seen from outside.
@@ -140,7 +141,7 @@ void ARallyWorld::BuildRoad(UMaterialInterface* Mat)
 				double Loose = 0; for (int F : S0.Near(S)) { const rally::Feat& T = S0.Feats[F]; if (T.Kind == rally::FK::LooseGravel) Loose = FMath::Max(Loose, SmoothStep(T.S0, T.S0 + 3, S) * (1 - SmoothStep(T.S1 - 3, T.S1, S))); }
 				const double Track = (FMath::Abs(D - 0.35 * FMath::Sin(S / 37)) - 0.8) / 0.3, Off = SmoothStep(Hw - 0.35, Hw + 0.75, Ad + 0.35 * rally::Stage::Noise(S / 1.1, D / 0.9, 61));
 				V.Color = Pack(Snow, Tar * (1 - 0.75 * Loose), Off, FMath::Max(S0.IceAt(S, D) * Snow, (1 - Snow) * FMath::Exp(-Track * Track) * (1 - Off)));
-				V.UVs[0] = FVector2f(D, Real - Mark);
+				V.UVs[0] = FVector2f(D, Real); V.UVs[1] = FVector2f(Hw, 0);     // across and along the road, and its half width: for ruts and painted lines
 			});
 		}
 	});
@@ -245,8 +246,10 @@ void ARallyWorld::BuildForest()
 	{
 		const bool Snowy = White(X, Z); FKind* K = Pick(G, R.FRand(), Snowy); if (!K) return;
 		const FRotator Turn(Tilt ? R.FRandRange(-14.f, 14.f) : R.FRandRange(-1.5f, 1.5f), R.FRandRange(0.f, 360.f), Tilt ? R.FRandRange(-14.f, 14.f) : R.FRandRange(-1.5f, 1.5f));
-		Stand(*K, Turn, ToUE(X, Ground(X, Z) - K->Sink * Scale, Z), FVector(K->Scale * Scale * R.FRandRange(.94f, 1.06f), K->Scale * Scale * R.FRandRange(.94f, 1.06f), K->Scale * Scale), Snowy); Count++;
+		const FVector Size(K->Scale * Scale * R.FRandRange(.94f, 1.06f), K->Scale * Scale * R.FRandRange(.94f, 1.06f), K->Scale * Scale); if (&G != &Tall && IsClear(X, Z)) return;      // people stand here
+		Stand(*K, Turn, ToUE(X, Ground(X, Z) - K->Sink * Scale, Z), Size, Snowy); Count++;
 	};
+	auto Trod = [&](double X, double Z) { int N; double A, D, O; S.Locate(X, Z, N, A, D, O); return ARallyGate::Trodden(S, A, FMath::Max(FMath::Abs(D), O) - S.HW[N]); };
 	auto Away = [&](double X, double Z) { int N; double A, D, O; S.Locate(X, Z, N, A, D, O); return FMath::Max(FMath::Abs(D), O) - S.HW[N]; };
 
 	// Trunks stand exactly where the simulation has them.
@@ -266,13 +269,26 @@ void ARallyWorld::BuildForest()
 		for (int32 I = 0; I < S.N * PerMetre; I++)
 		{
 			const double A = R.FRand() * (S.N - 2), D = (R.FRand() > .5f ? 1 : -1) * (S.HW[(int)A] + Near + FMath::Pow(R.FRand(), Bias) * Far); double X, Z; OnRoad(S, A, D, X, Z);
-			const double Real = Away(X, Z); if (Real >= Near * .9) Do(X, Z, Real);
+			const double Real = Away(X, Z); if (Real >= Near * .9 && !Trod(X, Z)) Do(X, Z, Real);
 		}
 	};
 	Beside(bWinter ? .5 : 1.1, 3.2, 34, 1.3, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 16, Z / 16, 82) > -.1) Put(Small, X, Z, .45 + .9 * R.FRand() * R.FRand(), false); });
 	Beside(bWinter ? .6 : 5.0, 1.7, 40, 1.2, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 7, Z / 7, 83) > -.15) Put(Low, X, Z, .6 + .7 * R.FRand(), false); });
 	Beside(.12, 3.5, 60, 1.2, [&](double X, double Z, double) { Put(Big, X, Z, .35 + 1.1 * R.FRand() * R.FRand(), true); });
 	Beside(4.0, .15, 14, 2.4, [&](double X, double Z, double Real) { const double Q = R.FRand(); Put(Little, X, Z, Real < 2.5 ? .25 + .5 * Q * Q : .3 + 1.3 * Q * Q * Q, true); });
+
+	// A thicket where the trees begin: it closes the view between the trunks, so the road runs through a forest and not a park.
+	Beside(bWinter ? 2.0 : 9.0, 4.6, 26, 1.25, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 13, Z / 13, 85) > -.28) Put(Small, X, Z, .35 + .75 * R.FRand(), false); });
+	Beside(bWinter ? .5 : 11.0, 2.8, 22, 1.2, [&](double X, double Z, double Real) { if (rally::Stage::Noise(X / 9, Z / 9, 86) > -.25) Put(Low, X, Z, 1.0 + 1.1 * R.FRand() * SmoothStep(3.5, 8, Real), false); });
+	// Loose stones on gravel roads, swept out of the wheel tracks to the middle and the edges.
+	FGroup Loose = Load(Stones);
+	for (int32 I = 0; I < S.N * 9; I++)
+	{
+		const double A = R.FRand() * (S.N - 2), Hw = S.HW[(int)A], D = (R.FRand() * 2 - 1) * (Hw + .3), T = (FMath::Abs(D - 0.35 * FMath::Sin(A / 37)) - 0.8) / 0.34;
+		if (R.FRand() < FMath::Exp(-T * T) * .93 || S.Share(rally::Surf::Gravel, A, D, .04) < .5) continue;
+		double X, Z; OnRoad(S, A, D, X, Z); const double Q = R.FRand(); Put(Loose, X, Z, .09 + .20 * Q * Q * Q, true);
+	}
+	Place(Loose, 55, false);
 
 	Place(Tall, 0, true); Place(Small, 260, true); Place(Big, 700, true); Place(Little, 90, false); Place(Low, 130, true);
 	UE_LOG(LogRally, Display, TEXT("Scenery: %d pieces"), Count);
@@ -287,9 +303,11 @@ void ARallyWorld::PlantBed(FBed& Bed)
 		const double X = (Bed.Cell.X + R.FRand()) * BedSize, Z = (Bed.Cell.Y + R.FRand()) * BedSize; const float Q = R.FRand(), Turn = R.FRandRange(0.f, 360.f), Big = R.FRand();
 		int M; double A, D, O; S.Locate(X, Z, M, A, D, O); const double Off = FMath::Max(FMath::Abs(D), O) - S.HW[M];
 		// Thin at the edge of the road, thick on the verge, patchy under the trees.
-		if (Off < .25 || Big > SmoothStep(.0, 1.3, Off) * (.80 + .60 * rally::Stage::Noise(X / 5.5, Z / 5.5, 84))) continue;
-		const float Snowy = S.Trend(rally::Surf::Snow, A); FKind* K = Pick(GrassKinds, Q, Snowy > .45); if (!K) continue;
-		const double Sc = K->Scale * (.7 + .6 * Big) * (.55 + .45 * SmoothStep(.2, 1.8, Off));
+		if (Off < .25 || Big > SmoothStep(.0, 1.3, Off) * (1.05 + .55 * rally::Stage::Noise(X / 5.5, Z / 5.5, 84))) continue;
+		const bool Trod = ARallyGate::Trodden(S, A, Off); if (Trod && FMath::Frac(Q * 37.3f) > .45f) continue;
+		const float Snowy = S.Trend(rally::Surf::Snow, A); if (Snowy > .45 && FMath::Frac(Q * 61.7f) > .05f + .10f * FMath::Max(0.0, rally::Stage::Noise(X / 4, Z / 4, 87))) continue;     // only a few straws stick out of the snow
+		FKind* K = Pick(GrassKinds, Q, Snowy > .45); if (!K) continue;
+		const double Sc = K->Scale * (.7 + .6 * Big) * (.55 + .45 * SmoothStep(.2, 1.8, Off)) * (Trod || IsClear(X, Z) ? .45 : 1.0);
 		Stand(*K, FRotator(0, Turn, 0), ToUE(X, Ground(X, Z) - K->Sink, Z) - Corner, FVector(Sc), Snowy);
 	}
 	for (int32 I = 0; I < GrassKinds.Num(); I++) { UInstancedStaticMeshComponent* C = Bed.Comps[I]; C->ClearInstances(); C->SetRelativeLocation(Corner); if (GrassKinds[I].At.Num()) Fill(C, GrassKinds[I]); }

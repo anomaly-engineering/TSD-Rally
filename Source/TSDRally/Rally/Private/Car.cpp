@@ -131,7 +131,7 @@ void Car::Step(float dt, const Controls& c)
     FfbRaw += (rack / Spec.Rack - FfbRaw) * (1 - std::exp(-dt * 750));       // about 120 Hz bandwidth, +1 pushes right
     Drivetrain(dt, c);
 
-    // chassis against ground, then trees
+    // chassis against ground, then trees, then barriers and arches
     for (int i = 0; i < 8; i++)
     {
         Vec3 r = Right * ((i & 1) == 0 ? -0.82f : 0.82f) * Spec.BodyScale.X + Up * (((i & 2) == 0 ? -0.27f : 0.80f) * Spec.BodyScale.Y + Spec.BodyY) - Fwd * ((i & 4) == 0 ? -1.75f : 1.85f) * ((i & 2) == 0 ? 1 : 0.45f) * Spec.BodyScale.Z;
@@ -152,6 +152,18 @@ void Car::Step(float dt, const Controls& c)
             Px += n.X * (rr - d); Pz += n.Z * (rr - d); if (vn >= 0) return;
             Local(r, n, -vn); float rn = Cross(r, n).Y, J = -1.15f * vn / (1 / Mt + rn * rn / Inertia.Y);
             V += n * (J / Mt); Wv += Vec3(0, rn * J / Inertia.Y, 0); Impact = std::max(Impact, std::min(2.0f, -vn / 6)); Acc += n * std::min(120.0f, -vn * 12);
+        });
+        St.FencesNear(S, [&](const Fence& w)
+        {
+            // The nearest place along the bar. Steel and cloth drag at the car as it scrapes along.
+            const double ex = w.Bx - w.Ax, ez = w.Bz - w.Az, ll = ex * ex + ez * ez, cx = Px + o.X, cz = Pz + o.Z, q = ll > 0 ? Clampd(((cx - w.Ax) * ex + (cz - w.Az) * ez) / ll, 0, 1) : 0;
+            float dx = (float)(cx - w.Ax - q * ex), dz = (float)(cz - w.Az - q * ez), d2 = dx * dx + dz * dz, rr = Spec.BodyR + w.R;
+            if (d2 > rr * rr || d2 < 1e-6f || Py + o.Y - 0.3f > w.Top) return;
+            float d = std::sqrt(d2); Vec3 n(dx / d, 0, dz / d), r = o - n * Spec.BodyR, vp = V + Cross(Wv, r); float vn = Dot(vp, n);
+            Px += n.X * (rr - d); Pz += n.Z * (rr - d); if (vn >= 0) return;
+            Local(r, n, -vn * w.Give); float rn = Cross(r, n).Y, J = -(1 + 0.15f * w.Give) * vn / (1 / Mt + rn * rn / Inertia.Y);
+            Vec3 e(-n.Z, 0, n.X); float vt = Dot(vp, e), rt = Cross(r, e).Y, Jt = -Clampf(vt / (1 / Mt + rt * rt / Inertia.Y), -0.25f * J, 0.25f * J);
+            V += n * (J / Mt) + e * (Jt / Mt); Wv += Vec3(0, (rn * J + rt * Jt) / Inertia.Y, 0); Impact = std::max(Impact, std::min(2.0f, -vn * w.Give / 6)); Acc += n * std::min(120.0f, -vn * 12);
         });
     }
 
@@ -234,11 +246,11 @@ Controls AutoDriver::Drive(const Car& c, float pace, float& steer, float dt, dou
     // At speed a car slides a few degrees through every bend, which is not a skid to catch; and small errors carry it wide, so hold the middle of the road.
     double quick = Clampd((v - 23) / 8, 0, 1); if (quick > 0) want += quick * (0.55 * 0.0035 * bendAt(c.S + 0.2 * v) * v * v - 0.0055 * Clampd(c.D, -3, 3)) / Car::MaxLock;
     steer += (float)Clampd(want - steer, -5 * dt, 5 * dt); steer = Clampf(steer, -1, 1);
-    auto Grip = [&st](double s) { Surf l = st.LowRoad(s); return l == Surf::Tarmac ? 0.95 : l == Surf::Snow ? 0.52 : 0.7; };
+    auto Grip = [&st](double s) { return st.GripAt(s); };
     double mu = Grip(c.S), target = std::min(49.0, 46.0 * pace); if (st.Mixed() && st.IceAt(c.S, 0) > 0.4) mu = 0.27;
     for (int i = 0; i < 150; i += 3)
     {
-        int q = (int)std::min(c.S + i, st.N - 1.0); double k = std::abs(st.K[q]), here = st.LowRoad(q) == Surf::Snow && st.IceAt(q, 0) > 0.4 ? 0.27 : st.Mixed() ? Grip(q) : mu; if (pace > 1.18f && here > 0.6 && Rough(st, q)) here = 0.55;
+        int q = (int)std::min(c.S + i, st.N - 1.0); double k = std::abs(st.K[q]), here = st.LowRoad(q) == Surf::Snow && st.IceAt(q, 0) > 0.4 ? 0.27 : st.Mixed() ? Grip(q) : mu; if (pace > 1.18f && here > 0.6 && Rough(st, q)) here = st.Wet ? 0.55 * Stage::Soaked(Surf::Gravel) : 0.55;
         double vc = std::sqrt(here * 0.62 * 9.81 * pace * pace / std::max(k, 1e-4)); target = std::min(target, std::sqrt(vc * vc + 2 * std::min(mu, here) * 0.5 * 9.81 * std::max(0, i - 4)));
     }
     target = std::min(target, cap); if (c.S > st.FinishS + 10) target = 0;

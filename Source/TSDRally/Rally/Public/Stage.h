@@ -16,6 +16,8 @@ struct Feat { FK Kind; double S0, S1, Amp, Lam = 1; int Side = 0; std::string Na
 struct Note { double S; std::string Text; int Dir = 0, Severity = 0; double End = 0; };
 struct Contact { Surf Type = Surf::Gravel; double S = 0, D = 0; float Mu = 0, Px = 0, Py = 0, Slide = 0, Roll = 0; };
 struct Tree { float X, Y, Z, Scale; };
+/// Something solid at the start or finish: a round bar of radius R from A to B, reaching up to Top. Give: how hard it is on the car, 1 like a tree.
+struct Fence { enum Sort { Barrier, ArchLeg } Kind; double Ax, Az, Bx, Bz, S; float R, Top, Give; int Side; };
 struct Cast { double S; int Kmh; };
 struct Part { double S; Surf Road; std::string Name; };
 struct Seg { double Len, Ang; };
@@ -34,11 +36,13 @@ public:
     std::vector<Feat> Feats;
     std::vector<Note> Notes;
     std::vector<Tree> Trees;
+    std::vector<Fence> Fences;                       // sorted by S; what is drawn there is placed from the same list
     static constexpr double GridS = 63;                // where the car stands before the start, with real road behind it
     double StartS = GridS + 9, FinishS = 0;
     std::vector<Cast> Casts;
     std::vector<double> Controls;
     int Seed = 0, Pace = 0;
+    bool Wet = false;                                // it rains: tarmac, gravel and grass give less grip
     std::vector<Part> Parts;                         // empty unless the surface changes along the way
     double GX = 0, GZ = 0;
     int GW = 0, GH = 0;
@@ -50,6 +54,10 @@ public:
     Surf RoadAt(double s, double d = 0) const;
     /// The slipperier of the surfaces around s, for judging speed.
     Surf LowRoad(double s) const;
+    /// How much of its dry grip a surface keeps in the rain. Snow and ice stay as they are: there it snows.
+    static float Soaked(Surf r) { return r == Surf::Tarmac ? 0.76f : r == Surf::Gravel ? 0.86f : r == Surf::Grass ? 0.80f : 1; }
+    /// The grip to count on around s, for judging speed.
+    double GripAt(double s) const { Surf l = LowRoad(s); double mu = l == Surf::Tarmac ? 0.95 : l == Surf::Snow ? 0.52 : 0.7; return Wet ? mu * Soaked(l) * (l == Surf::Gravel ? 0.94 : 1) : mu; }
     /// How much of one surface shows at a place, 0 to 1, patch by patch.
     double Share(Surf r, double s, double d, double soft = 0.1) const;
     /// The same without patches: an even fade along each mixed stretch.
@@ -70,10 +78,16 @@ public:
 
     static double Noise(double x, double y, int seed = 0);
     static double R01(int a, int b, int c = 0);
+    /// The arches are stretched sideways by this much to fit the road.
+    static double ArchWide(double hw) { return std::max(0.8, (hw + 1.1) / 5.2); }
+    /// Straight road left after the finish, to stop on.
+    static double RunOff(const std::string& name) { return name == MapName(Lab) ? 90 : 200; }
+    void At(double s, double d, double& x, double& z) const;
+    template <class F> void FencesNear(double s, F&& f) const { if (s < StartS + 60 || s > FinishS - 60) for (auto& w : Fences) if (std::abs(w.S - s) < 12) f(w); }
     static const char* MapName(int id);
     static const char* MapBlurb(int id);
     /// 0 to 3 are rally stages with a new road for every seed, 4 is the haptics strip.
-    static std::unique_ptr<Stage> Make(int id, int seed, int pace = 0);
+    static std::unique_ptr<Stage> Make(int id, int seed, int pace = 0, bool wet = false);
 
 private:
     std::vector<int> nearest;
@@ -83,11 +97,11 @@ private:
     Stage(std::string name, std::string blurb, Surf road, const std::vector<Seg>& segs, float hw, const std::function<double(double)>& elev, std::vector<Feat> feats,
           double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts);
     double Into(int i, double s, double d, double soft) const;
-    void IndexFeats(); void BuildGrid(double hills); void BuildNotes(); void PlantTrees(double density);
+    void IndexFeats(); void BuildGrid(double hills); void BuildNotes(); void PlantTrees(double density); void PutFences();
     double D2(int n, double x, double z) const { double a = X[n] - x, b = Z[n] - z; return a * a + b * b; }
     double YAt(double s) const; double BaseAt(double x, double z) const; double Relief(double s, double d, double hw, bool fine) const;
     static int64_t HashKey(double x, double z) { return (int64_t)(((uint64_t)(int64_t)std::floor(x / 8) << 32) ^ (uint32_t)(int)std::floor(z / 8)); }
-    static std::unique_ptr<Stage> Generate(int map, int seed, int pace);
+    static std::unique_ptr<Stage> Generate(int map, int seed, int pace, bool wet);
     static bool Clear(const std::vector<Seg>& segs);
 };
 

@@ -6,10 +6,16 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "RallyDirt.h"
 #include "RallySim.h"
 #include "RallyGame.generated.h"
 
+class ARallyCrowd;
 class ARallyDust;
+class FRallyFilm;
+class URallyCinema;
+class ARallyGate;
+class ARallyRain;
 class ARallyWorld;
 class UCameraComponent;
 class UDirectionalLightComponent;
@@ -51,6 +57,7 @@ public:
 	UPROPERTY() TObjectPtr<URallySound> Sound;
 	int32 Kind = -1, Style = -1, Livery = -1;
 	float WheelX() const;
+	float Wet = 0;                                   // what the dirt on the car is like: 0 dry dust, 1 wet mud
 	float Pose = 0;                                  // close-up angle in degrees for the picture tool, 0 for none
 private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Outside;    // hidden from the driver's seat
@@ -62,7 +69,7 @@ private:
 	FFall Falls[2];
 	int32 HarmSeen = -1;
 	void Wreck(const FRallyView& V, const ARallyWorld& World, float Dt);
-	float Dirt = .12f; FVector Chase = FVector::ZeroVector; float Shake = 0, Orbit = 0; int32 WasCamera = -1;
+	FRallyDirt Soil; FVector Chase = FVector::ZeroVector; float Shake = 0, Orbit = 0; int32 WasCamera = -1;
 };
 
 UCLASS()
@@ -100,13 +107,19 @@ public:
 	UPROPERTY() TObjectPtr<ARallyWorld> World;
 	UPROPERTY() TObjectPtr<ARallyCar> Car;
 	UPROPERTY() TObjectPtr<ARallyDust> Dust;
+	UPROPERTY() TObjectPtr<ARallyGate> Gate;
+	UPROPERTY() TObjectPtr<ARallyRain> Rain;
+	float Wet = 0;                                   // how wet the ground is: 0 dry, 1 in the rain. Materials get it as Wet in MPC_Weather
+	UPROPERTY() TObjectPtr<ARallyCrowd> Crowd;
+	UPROPERTY() TObjectPtr<URallyCinema> Cinema;                    // plays the intro film
+	TSharedPtr<FRallyFilm> Film;                                    // makes it; empty in a normal game
 private:
 	void Sky();
 public:
 	bool Posing() const { return ShotNo >= 0; }
 private:
 	void Shots(float Dt);
-	int32 Layout = -1; TArray<double> ShotAt; TArray<FString> ShotCar; int32 ShotNo = -1; float ShotWait = 0; FString ShotName; bool bWinter = false;
+	int32 Layout = -1; TArray<double> ShotAt; TArray<FString> ShotCar; int32 ShotNo = -1; float ShotWait = 0; FString ShotName; bool bWinter = false, bRain = false;
 	UPROPERTY() TObjectPtr<AActor> Sun;
 	UPROPERTY() TObjectPtr<AActor> Air;
 };

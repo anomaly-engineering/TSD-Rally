@@ -2,7 +2,12 @@
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWave.h"
 #include "AudioDevice.h"
+#include "RallyCinema.h"
+#include "RallyCrowd.h"
 #include "RallyDust.h"
+#include "RallyFilm.h"
+#include "RallyGate.h"
+#include "RallyRain.h"
 #include "RallyWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -52,7 +57,7 @@ ARallyCar::ARallyCar()
 	for (int32 I = 0; I < 4; I++) { Wheels.Add(Part(*FString::Printf(TEXT("Wheel%d"), I))); Calipers.Add(Part(*FString::Printf(TEXT("Caliper%d"), I))); Arms.Add(Part(*FString::Printf(TEXT("Arm%d"), I))); Shocks.Add(Part(*FString::Printf(TEXT("Shock%d"), I))); }
 	for (const TCHAR* N : { TEXT("ShedFront"), TEXT("ShedRear") }) { UStaticMeshComponent* C = Part(N); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); C->SetVisibility(false); Shed.Add(C); }
 	// How much each part gives in a crash; wheels and crew keep their shape.
-	for (int32 I = 0; I < Shell.Num(); I++) Shell[I]->SetDefaultCustomPrimitiveDataFloat(0, I == 4 ? 0.f : I == 3 ? .35f : 1.f); for (UStaticMeshComponent* C : Shed) C->SetDefaultCustomPrimitiveDataFloat(0, .45f);
+	for (int32 I = 0; I < Shell.Num(); I++) Shell[I]->SetDefaultCustomPrimitiveDataFloat(0, I == 4 ? 0.f : I == 3 ? .35f : 1.f); for (UStaticMeshComponent* C : Shed) C->SetDefaultCustomPrimitiveDataFloat(0, .45f); FRallyDirt::Mark(*this);
 	Eye = CreateDefaultSubobject<UCameraComponent>(TEXT("Eye")); Eye->SetupAttachment(RootComponent); Eye->SetUsingAbsoluteLocation(true); Eye->SetUsingAbsoluteRotation(true); Eye->bConstrainAspectRatio = false;
 	Sound = CreateDefaultSubobject<URallySound>(TEXT("Sound")); Sound->SetupAttachment(RootComponent); Sound->bAllowSpatialization = false; Sound->bAutoActivate = false; Sound->bIsUISound = true;
 }
@@ -153,11 +158,10 @@ void ARallyCar::Follow(const FRallyView& V, const FRallySim& Sim, const ARallyWo
 			Shocks[I]->SetRelativeLocationAndRotation(ToUE(bLeft ? -Tx : Tx, Ty, W.Z), FQuat(FVector::ForwardVector, bLeft ? -Sa : Sa)); Shocks[I]->SetRelativeScale3D(FVector(1, bLeft ? -Sl : Sl, 1)); }
 	}
 
+	Soil.Gather(V, Sim, Wet, Dt); for (UMaterialInstanceDynamic* M : { Look.Get(), Panes.Get(), Covers.Get() }) Soil.Show(M, V, F.Sc.Z, Wet, Kind == 4);
 	if (Look)
 	{
-		// It gets dirtier the further it is driven on loose ground, and starts nearly clean.
-		const float Snowy = Sim.Stage ? (float)Sim.Stage->Trend(rally::Surf::Snow, V.S) : 0; const bool bLoose = V.Wheels[2].On != rally::Surf::Tarmac; if (V.S < rally::Stage::GridS + 17) Dirt = .12f; else if (bLoose) Dirt = FMath::Min(.8f, Dirt + V.Speed * Dt * .00016f);
-		Look->SetScalarParameterValue(TEXT("Brake"), V.Brake > .05f ? 1 : 0); Look->SetScalarParameterValue(TEXT("Dirt"), Dirt); Look->SetScalarParameterValue(TEXT("Snow"), Snowy); Look->SetScalarParameterValue(TEXT("Revs"), V.Rpm / V.MaxRpm); Look->SetScalarParameterValue(TEXT("Tach"), V.Rpm / 1000); Look->SetScalarParameterValue(TEXT("RedAt"), V.MaxRpm / 1000 - .5f); Look->SetScalarParameterValue(TEXT("Speed"), FMath::Abs(V.Speed) * 3.6f); Look->SetScalarParameterValue(TEXT("Gear"), V.Gear);
+		Look->SetScalarParameterValue(TEXT("Brake"), V.Brake > .05f ? 1 : 0); Look->SetScalarParameterValue(TEXT("Revs"), V.Rpm / V.MaxRpm); Look->SetScalarParameterValue(TEXT("Tach"), V.Rpm / 1000); Look->SetScalarParameterValue(TEXT("RedAt"), V.MaxRpm / 1000 - .5f); Look->SetScalarParameterValue(TEXT("Speed"), FMath::Abs(V.Speed) * 3.6f); Look->SetScalarParameterValue(TEXT("Gear"), V.Gear);
 	}
 	const bool bMenu = Sim.Mode == ERallyMode::Menu; const int32 Cam = bMenu ? 3 : Sim.Camera; Shake = FMath::Max(Shake * FMath::Exp(-Dt * 8), FMath::Min(V.Impact, 1.f)); Orbit += Dt * .05f;
 	for (UStaticMeshComponent* C : Outside) C->SetVisibility(Cam >= 2 || C == Shell[2]); SteeringWheel->SetVisibility(true); Shell[0]->SetVisibility(true); if (Look) Look->SetScalarParameterValue(TEXT("Inside"), Cam == 1 ? InsideGlow : 0);
@@ -184,7 +188,7 @@ void ARallyCar::Follow(const FRallyView& V, const FRallySim& Sim, const ARallyWo
 
 bool ARallyPlayer::InputKey(const FInputKeyEventArgs& Args)
 {
-	const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>();
+	const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (G && G->Cinema && G->Cinema->Key(Args)) return true;
 	if (G && G->Sim && Args.Event == IE_Pressed && G->Sim->Key(Args.Key)) return true;
 	return Super::InputKey(Args);
 }
@@ -217,11 +221,12 @@ const TCHAR* Help(int32 Row, const FRallySim& S)
 	case 0: return TEXT("Every stage is new. Reach each hidden control at exactly the right time.");
 	case 1: return TEXT("Choose the vehicle, its body, livery, gearbox and drivetrain.");
 	case 2: T = UTF8_TO_TCHAR(rally::Stage::MapBlurb(S.Map)); return *T;
-	case 3: return TEXT("How fast the stage has to be driven to arrive on time.");
-	case 4: return TEXT("Reads the bends out loud before you get there.");
-	case 5: T = FString::Printf(TEXT("Change station while driving with: %s"), *S.KeyName("station")); return *T;
-	case 6: return S.Cfg.DamageLevel == 0 ? TEXT("Crashes leave no mark.") : S.Cfg.DamageLevel == 1 ? TEXT("Crashes show on the car but it drives as before.") : TEXT("Bent steering, punctures and leaks change how it drives. Restarting repairs it.");
-	case 7: return TEXT("See every key and wheel button, and change them.");
+	case 3: return S.Cfg.Weather == 0 ? TEXT("Dry roads with full grip.") : S.Rows()[3].Value == TEXT("Snowfall") ? TEXT("Falling snow. The grip is the same as on a clear day.") : TEXT("Slippery roads. The average speeds are lower to match.");
+	case 4: return TEXT("How fast the stage has to be driven to arrive on time.");
+	case 5: return TEXT("Reads the bends out loud before you get there.");
+	case 6: T = FString::Printf(TEXT("Change station while driving with: %s"), *S.KeyName("station")); return *T;
+	case 7: return S.Cfg.DamageLevel == 0 ? TEXT("Crashes leave no mark.") : S.Cfg.DamageLevel == 1 ? TEXT("Crashes show on the car but it drives as before.") : TEXT("Bent steering, punctures and leaks change how it drives. Restarting repairs it.");
+	case 8: return TEXT("See every key and wheel button, and change them.");
 	default: return TEXT("");
 	}
 }
@@ -235,8 +240,9 @@ void ARallyHud::NotifyHitBoxClick(FName Box)
 
 void ARallyHud::DrawHUD()
 {
-	Super::DrawHUD(); const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (!G || !G->Sim || !G->Sim->Stage || !Canvas || (G->Car && G->Car->Pose > 0)) return;
-	const FRallySim& S = *G->Sim; const FRallyView& V = G->View; const float U = Canvas->ClipY / 1080.f, W = Canvas->ClipX, H = Canvas->ClipY, Lean = .22f;
+	Super::DrawHUD(); const ARallyGame* G = GetWorld()->GetAuthGameMode<ARallyGame>(); if (!G || !G->Sim || !G->Sim->Stage || !Canvas || (G->Car && G->Car->Pose > 0) || (G->Film && !G->Film->Hud())) return;
+	if (G->Cinema && G->Cinema->Draw(*Canvas)) return;
+	const FRallySim& S = *G->Sim; const FRallyView& V = G->View; const float U = Canvas->ClipY / 1080.f, W = Canvas->ClipX, H = Canvas->ClipY, Lean = .22f, Side = FMath::Max(0.f, (W - H * 16 / 9) / 2);     // Side: on very wide screens the driving overlays stay in the middle, as on 16:9
 	const FLinearColor Dark(.006f, .009f, .014f, .72f), White(1, 1, 1, .95f), Dim(.68f, .72f, .78f, .9f), Amber(1, .47f, .05f), Green(.16f, .80f, .36f), Red(1, .14f, .09f), Blue(.32f, .62f, 1), Ink(.012f, .014f, .018f);
 	const TSharedRef<FSlateFontMeasure> Ruler = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	auto Wide = [&](const FString& T, float Size, EFace F) { return (float)Ruler->Measure(T, Face(F, Size * U)).X; };
@@ -265,7 +271,7 @@ void ARallyHud::DrawHUD()
 	auto Arrow = [&](FVector2D C, FVector2D D, float Sz, FLinearColor Col) { const FVector2D N(-D.Y, D.X); Line(C - D * Sz * .3f + N * Sz * .55f, C + D * Sz * .32f, 3.4f * U, Col); Line(C - D * Sz * .3f - N * Sz * .55f, C + D * Sz * .32f, 3.4f * U, Col); };
 	auto TextM = [&](const FString& T, float X, float Cy, float Size, FLinearColor C, float Align = 0, EFace F = Strong) { Text(T, X, Cy - Size * .62f * U, Size, C, Align, F); };
 	auto Snug = [&](const FString& T, float Room, float Size, EFace F) { while (Size > 15 && Wide(T, Size, F) > Room) Size -= 1; return Size; };
-	enum EIcon { IcPlay, IcCar, IcPin, IcSpeed, IcTalk, IcRadio, IcCrash, IcWheel, IcQuit, IcAgain, IcHome, IcTick };
+	enum EIcon { IcPlay, IcCar, IcPin, IcSpeed, IcTalk, IcRadio, IcCrash, IcWheel, IcQuit, IcAgain, IcHome, IcTick, IcRain };
 	auto Icon = [&](int32 K, float X, float Y, float Z, FLinearColor C)
 	{
 		const float Q = Z / 24, Th = FMath::Max(2.f * Q, 1.6f); auto P = [&](float A, float B) { return FVector2D(X + A * Q, Y + B * Q); };
@@ -282,6 +288,7 @@ void ARallyHud::DrawHUD()
 		case IcWheel: Ring(12, 12, 9.8f); Dot(12, 12, 2.6f); L(3, 11, 10, 12); L(21, 11, 14, 12); L(12, 14, 12, 21); break;
 		case IcQuit: L(6, 6, 18, 18); L(18, 6, 6, 18); break;
 		case IcAgain: Ring(12, 12.6f, 8.4f); Tri(P(11, .4f), P(18.4f, 4.4f), P(11, 8.4f), C, C, C); break;
+		case IcRain: Dot(8, 9, 4.2f); Dot(13.5f, 7.6f, 5); Dot(17.6f, 10, 3.4f); Plate(X + 6 * Q, Y + 9 * Q, 13 * Q, 4.4f * Q, 1.6f * Q, C); L(8, 16, 6.6f, 20.5f); L(12.6f, 16, 11.2f, 20.5f); L(17.2f, 16, 15.8f, 20.5f); break;
 		case IcHome: L(2.6f, 12, 12, 3.6f); L(21.4f, 12, 12, 3.6f); Plate(X + 5.6f * Q, Y + 11 * Q, 12.8f * Q, 9.6f * Q, 1.2f * Q, C); break;
 		default: L(4.6f, 12.6f, 9.8f, 17.8f); L(9.4f, 17.8f, 19.6f, 6.6f); break;
 		}
@@ -370,24 +377,27 @@ void ARallyHud::DrawHUD()
 		Text(TEXT("TSD RALLY"), X - 6 * U, 34 * U, 122, White, 0, Title); Plate(X, 172 * U, 84 * U, 7 * U, 4 * U, Amber); Text(TEXT("TIME  SPEED  DISTANCE"), X + 100 * U, 159 * U, 27, Dim);
 		const FString Name = UTF8_TO_TCHAR(S.Stage->Name.c_str()), Long = FString::Printf(TEXT("%.1f km"), (S.Stage->FinishS - S.Stage->StartS) / 1000.0); float Y = 216 * U;
 		{
-			const bool On = S.Row == 0; const float Ht = 112 * U, Z = 80 * U; Plate(X, Y, Wd, Ht, 20 * U, On ? Amber : Card); if (!On) Rim(X, Y, Wd, Ht, 20 * U, 2.4f * U, FLinearColor(1, .47f, .05f, .8f)); Plate(X + 16 * U, Y + 16 * U, Z, Z, Z / 2, On ? Ink : Amber); Icon(IcPlay, X + 16 * U + Z * .24f, Y + 16 * U + Z * .22f, Z * .56f, On ? Amber : Ink);
-			Text(R[0].Name, X + 120 * U, Y + 10 * U, 48, On ? Ink : White); Text(S.Waiting() ? FString(TEXT("Building the stage...")) : Name + TEXT(",  ") + Long, X + 121 * U, Y + 66 * U, 27, On ? InkSoft : Dim); Hit(TEXT("Row"), 0, X, Y, Wd, Ht); if (Over(X, Y, Wd, Ht)) G->Sim->Row = 0; Y += Ht + 12 * U;
+			const float All = Wd, Sw = Wd - 200 * U; const bool On = S.Row == 0; const float Ht = 112 * U, Z = 80 * U; Plate(X, Y, Sw, Ht, 20 * U, On ? Amber : Card); if (!On) Rim(X, Y, Sw, Ht, 20 * U, 2.4f * U, FLinearColor(1, .47f, .05f, .8f)); Plate(X + 16 * U, Y + 16 * U, Z, Z, Z / 2, On ? Ink : Amber); Icon(IcPlay, X + 16 * U + Z * .24f, Y + 16 * U + Z * .22f, Z * .56f, On ? Amber : Ink);
+			Text(R[0].Name, X + 120 * U, Y + 10 * U, 48, On ? Ink : White); Text(S.Waiting() ? FString(TEXT("Building the stage...")) : Name + TEXT(",  ") + Long, X + 121 * U, Y + 66 * U, 27, On ? InkSoft : Dim); Hit(TEXT("Row"), 0, X, Y, Sw, Ht); if (Over(X, Y, Sw, Ht)) G->Sim->Row = 0;
+				// Beside it, for whoever is new to this: the film.
+				if (const int32 Ht2 = R.IndexOfByPredicate([](const FRallySim::FRow& Q) { return Q.Do == FRallySim::DoHowTo; }); Ht2 >= 0) { const float Fx = X + Sw + 8 * U, Fw = All - Sw - 8 * U; const bool Of = S.Row == Ht2; Plate(Fx, Y, Fw, Ht, 20 * U, Of ? Amber : Card); Rim(Fx + Fw / 2 - 27 * U, Y + 15 * U, 54 * U, 40 * U, 9 * U, 3 * U, Of ? Ink : Amber); Icon(IcPlay, Fx + Fw / 2 - 11 * U, Y + 24 * U, 22 * U, Of ? Ink : Amber); Text(R[Ht2].Name, Fx + Fw / 2, Y + 64 * U, 29, Of ? Ink : White, .5f); Hit(TEXT("Row"), Ht2, Fx, Y, Fw, Ht); if (Over(Fx, Y, Fw, Ht)) G->Sim->Row = Ht2; }
+				Y += Ht + 12 * U;
 		}
-		const float Ht = 66 * U, Gap = 8 * U; static const int32 Ics[] = { IcPlay, IcCar, IcPin, IcSpeed, IcTalk, IcRadio, IcCrash, IcWheel, IcQuit }; for (int32 I = 1; I < 7; I++, Y += Ht + Gap) Item(I, Ics[I], R[I].Name, R[I].Value, X, Y, Wd, Ht, I > 1);
-		Item(7, IcWheel, R[7].Name, TEXT(""), X, Y, Wd * .62f, Ht, false); Item(8, IcQuit, R[8].Name, TEXT(""), X + Wd * .62f + Gap, Y, Wd * .38f - Gap, Ht, false); Y += Ht;
-		Text(Help(S.Row, S), X + 4 * U, Y + 14 * U, 27, Dim, 0, Plain); Keys(X, TEXT("Select"), TEXT(""));
+		const float Ht = 66 * U, Gap = 8 * U; static const int32 Ics[] = { IcPlay, IcCar, IcPin, IcRain, IcSpeed, IcTalk, IcRadio, IcCrash, IcWheel, IcQuit }; for (int32 I = 1; I < 8; I++, Y += Ht + Gap) Item(I, Ics[I], R[I].Name, R[I].Value, X, Y, Wd, Ht, I > 1);
+		Item(8, IcWheel, R[8].Name, TEXT(""), X, Y, Wd * .62f, Ht, false); Item(9, IcQuit, R[9].Name, TEXT(""), X + Wd * .62f + Gap, Y, Wd * .38f - Gap, Ht, false); Y += Ht;
+		Text(S.OnHowTo() ? TEXT("A short film: what a time-speed-distance rally is and how it is scored.") : Help(S.Row, S), X + 4 * U, Y + 14 * U, 27, Dim, 0, Plain); Keys(X, TEXT("Select"), TEXT(""));
 	}	else
 	{
 		// Bottom right: gear, speed, and the revs as leaning bars that light up one by one.
 		{
-			const float Pw = 400 * U, Ph = 124 * U, Px = W - Pw - 62 * U, Py = H - Ph - 74 * U; const bool Hot = V.Rpm > V.MaxRpm * .92f; Slab(Px, Py, Pw, Ph, Dark); Slab(Px, Py, 104 * U, Ph, Hot ? Red : Amber);
+			const float Pw = 400 * U, Ph = 124 * U, Px = W - Side - Pw - 62 * U, Py = H - Ph - 74 * U; const bool Hot = V.Rpm > V.MaxRpm * .92f; Slab(Px, Py, Pw, Ph, Dark); Slab(Px, Py, 104 * U, Ph, Hot ? Red : Amber);
 			Text(V.Gear < 0 ? TEXT("R") : V.Gear == 0 ? TEXT("N") : *FString::FromInt(V.Gear), Px + 64 * U, Py - 6 * U, 108, Hot ? White : Ink, .5f, Title); Text(FString::Printf(TEXT("%.0f"), FMath::Abs(V.Speed) * 3.6f), Px + Pw - 78 * U, Py + 4 * U, 92, White, 1, Title); Text(TEXT("km/h"), Px + Pw - 66 * U, Py + 62 * U, 26, Dim);
 			const int32 N = 26; const float Bw = (Pw + 6 * U) / N, Rp = FMath::Clamp(V.Rpm / V.MaxRpm, 0.f, 1.f); for (int32 I = 0; I < N; I++) { const float Q = (I + .5f) / N; const bool Lit = Q < Rp; FLinearColor C = Q > .90f ? Red : Q > .74f ? Amber : White; if (!Lit) C = FLinearColor(C.R * .4f, C.G * .4f, C.B * .4f, .32f); Slab(Px - 8 * U + I * Bw, Py + Ph + 8 * U, Bw - 5 * U, 22 * U, C); }
 		}
 		// Left of the speed: the car from above, once something is broken. White is whole, red is wrecked.
 		if (const rally::Damage& Hm = V.Harm; Hm.Mode != rally::Damage::Off && Hm.Total() > .015f)
 		{
-			using Dm = rally::Damage; const float Pw = 150 * U, Ph = 124 * U, Px = W - 400 * U - 62 * U - Pw - 16 * U, Py = H - Ph - 74 * U; Slab(Px, Py, Pw, Ph, Dark);
+			using Dm = rally::Damage; const float Pw = 150 * U, Ph = 124 * U, Px = W - Side - 400 * U - 62 * U - Pw - 16 * U, Py = H - Ph - 74 * U; Slab(Px, Py, Pw, Ph, Dark);
 			auto Worse = [&](float Q) { Q = FMath::Clamp(Q, 0.f, 1.f); FLinearColor C = Q < .5f ? FMath::Lerp(FLinearColor(.62f, .66f, .72f), Amber, Q * 2) : FMath::Lerp(Amber, Red, Q * 2 - 1); C.A = .55f + .4f * Q; return C; };
 			const float Cx = Px + Pw / 2 + 14 * U, Cy = Py + Ph / 2, Hw = 21 * U, Hl = 47 * U, B = 8 * U, G2 = 2 * U; auto Box = [&](float X, float Y, float Wd, float Ht, FLinearColor C) { DrawRect(C, FMath::RoundToFloat(X), FMath::RoundToFloat(Y), FMath::RoundToFloat(Wd), FMath::RoundToFloat(Ht)); }; const float Third = Hw * 2 / 3;
 			for (int32 E = 0; E < 2; E++) for (int32 I = 0; I < 3; I++) Box(Cx - Hw + I * Third, E ? Cy + Hl - B : Cy - Hl, Third - G2, B, Worse(Hm.Crush[(E ? Dm::RearLeft : Dm::FrontLeft) + I] / .35f));
@@ -397,7 +407,7 @@ void ARallyHud::DrawHUD()
 		}
 		// Top left: the rally clock, how far along, and how early or late.
 		{
-			const float X = 40 * U, Y = 36 * U, Pw = 390 * U; const FString Name = UTF8_TO_TCHAR(S.Stage->Name.c_str()); const float Tw = Wide(Name, 24, Strong) + 40 * U; Slab(X + 21 * U, Y, Tw, 34 * U, Amber); Text(Name, X + 44 * U, Y + 2 * U, 24, Ink);
+			const float X = Side + 40 * U, Y = 36 * U, Pw = 390 * U; const FString Name = UTF8_TO_TCHAR(S.Stage->Name.c_str()); const float Tw = Wide(Name, 24, Strong) + 40 * U; Slab(X + 21 * U, Y, Tw, 34 * U, Amber); Text(Name, X + 44 * U, Y + 2 * U, 24, Ink);
 			Slab(X, Y + 38 * U, Pw, 86 * U, Dark); Text(FRallySim::Clock(V.LapTime), X + 34 * U, Y + 36 * U, 68, V.Finished ? Green : White, 0, Title); if (V.Timed) { Text(FString::Printf(TEXT("%d"), S.Stage->CastAt(V.S)), X + Pw - 14 * U, Y + 38 * U, 44, White, 1, Title); Text(TEXT("target km/h"), X + Pw - 18 * U, Y + 86 * U, 22, Dim, 1, Plain); }
 			const double Total = S.Stage->FinishS - S.Stage->StartS; if (Total > 1) { const float Done = (float)FMath::Clamp((V.S - S.Stage->StartS) / Total, 0.0, 1.0); Slab(X - 3 * U, Y + 128 * U, Pw, 7 * U, FLinearColor(.5f, .54f, .6f, .35f)); if (Done > .002f) Slab(X - 3 * U, Y + 128 * U, Pw * Done, 7 * U, White); }
 			if (V.Timed && S.Cfg.Computer)
@@ -435,17 +445,19 @@ ARallyGame::ARallyGame() { PrimaryActorTick.bCanEverTick = true; DefaultPawnClas
 
 void ARallyGame::Sky()
 {
-	UWorld* W = GetWorld(); Sun = W->SpawnActor<AActor>(); USceneComponent* Root = NewObject<USceneComponent>(Sun); Sun->SetRootComponent(Root); Root->RegisterComponent();
+	UWorld* W = GetWorld(); Sun = W->SpawnActor<AActor>(); USceneComponent* Root = NewObject<USceneComponent>(Sun); Sun->SetRootComponent(Root); Root->RegisterComponent(); if (bRain) { ARallyRain::Sky(Sun, bWinter); return; }
 	auto Add = [&]<class T>(T*) { T* C = NewObject<T>(Sun); if constexpr (std::is_base_of_v<USceneComponent, T>) { C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(Root); } return C; };
-	UDirectionalLightComponent* L = Add((UDirectionalLightComponent*)nullptr); L->SetIntensity(bWinter ? 45000 : 75000); L->bUseTemperature = true; L->Temperature = bWinter ? 5200 : 5600; L->SetWorldRotation(FRotator(bWinter ? -21 : -34, -128, 0)); L->bAtmosphereSunLight = true; L->bCastCloudShadows = true; L->CloudShadowStrength = .55f; L->LightSourceAngle = .55f;
+	UDirectionalLightComponent* L = Add((UDirectionalLightComponent*)nullptr); L->SetIntensity(bWinter ? 52000 : 66000); L->bUseTemperature = true; L->Temperature = bWinter ? 6300 : 6000; L->SetWorldRotation(FRotator(bWinter ? -26 : -34, -128, 0)); L->bAtmosphereSunLight = true; L->bCastCloudShadows = true; L->CloudShadowStrength = .55f; L->LightSourceAngle = .55f;
 	L->DynamicShadowDistanceMovableLight = 60000; L->bEnableLightShaftBloom = false; L->RegisterComponent();
 	USkyAtmosphereComponent* A = Add((USkyAtmosphereComponent*)nullptr); A->RegisterComponent();
-	USkyLightComponent* K = Add((USkyLightComponent*)nullptr); K->bRealTimeCapture = true; K->SetIntensity(1); K->RegisterComponent();
+	USkyLightComponent* K = Add((USkyLightComponent*)nullptr); K->bRealTimeCapture = true; K->SetIntensity(bWinter ? 1.3f : 1.35f); K->RegisterComponent();
 	UExponentialHeightFogComponent* F = Add((UExponentialHeightFogComponent*)nullptr); F->SetFogDensity(bWinter ? .022f : .016f); F->SetFogHeightFalloff(.12f); F->SetVolumetricFog(true); F->SetVolumetricFogScatteringDistribution(.55f); F->SetVolumetricFogExtinctionScale(1); F->SetVolumetricFogDistance(9000); F->RegisterComponent();
 	if (UMaterialInterface* Cloud = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"))) { UVolumetricCloudComponent* C = Add((UVolumetricCloudComponent*)nullptr); C->SetMaterial(Cloud); C->RegisterComponent(); }
 	UPostProcessComponent* P = Add((UPostProcessComponent*)nullptr); P->bUnbound = true; FPostProcessSettings& Q = P->Settings;
-	Q.bOverride_AutoExposureMinBrightness = Q.bOverride_AutoExposureMaxBrightness = true; Q.AutoExposureMinBrightness = bWinter ? 12.2f : 10.8f; Q.AutoExposureMaxBrightness = 15.5f; Q.bOverride_AutoExposureBias = true; Q.AutoExposureBias = bWinter ? .1f : -.45f;
-	Q.bOverride_MotionBlurAmount = Q.bOverride_MotionBlurMax = true; Q.MotionBlurAmount = .35f; Q.MotionBlurMax = 3; Q.bOverride_BloomIntensity = true; Q.BloomIntensity = .5f; Q.bOverride_VignetteIntensity = true; Q.VignetteIntensity = .3f; P->RegisterComponent();
+	Q.bOverride_AutoExposureMinBrightness = Q.bOverride_AutoExposureMaxBrightness = true; Q.AutoExposureMinBrightness = bWinter ? 11.2f : 10.8f; Q.AutoExposureMaxBrightness = 15.5f; Q.bOverride_AutoExposureBias = true; Q.AutoExposureBias = bWinter ? .75f : -.45f;
+	Q.bOverride_MotionBlurAmount = Q.bOverride_MotionBlurMax = true; Q.MotionBlurAmount = .35f; Q.MotionBlurMax = 3; Q.bOverride_BloomIntensity = true; Q.BloomIntensity = .5f; Q.bOverride_VignetteIntensity = true; Q.VignetteIntensity = .3f;
+	// Graded like an overcast northern day on film: cool, a little drained, with open shadows.
+	Q.bOverride_WhiteTemp = true; Q.WhiteTemp = bWinter ? 5350 : 5750; Q.bOverride_ColorSaturation = true; Q.ColorSaturation = FVector4(.93, .93, .93, 1); Q.bOverride_FilmSlope = Q.bOverride_FilmToe = true; Q.FilmSlope = .87f; Q.FilmToe = .53f; P->RegisterComponent();
 }
 
 void ARallyGame::BeginPlay()
@@ -455,15 +467,16 @@ void ARallyGame::BeginPlay()
 	FParse::Value(Cmd, TEXT("RallyMap="), Map); FParse::Value(Cmd, TEXT("RallySeed="), Seed); FParse::Value(Cmd, TEXT("RallyCam="), Cam);
 	void* Window = nullptr; if (GEngine->GameViewport && GEngine->GameViewport->GetWindow() && GEngine->GameViewport->GetWindow()->GetNativeWindow()) Window = GEngine->GameViewport->GetWindow()->GetNativeWindow()->GetOSWindowHandle();
 	Sim = MakeShared<FRallySim>(); Sim->Start(Window, TestPort); int32 Kind; if (TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCar="), Kind)) Sim->Cfg.Car = FMath::Clamp(Kind, 0, 4);
-	if (TestPort > 0) { int32 Q; FParse::Value(Cmd, TEXT("RallyRow="), Sim->Row); if (FParse::Value(Cmd, TEXT("RallyStyle="), Q)) Sim->Cfg.Style = FMath::Clamp(Q, 0, 2); if (FParse::Value(Cmd, TEXT("RallyLivery="), Q)) Sim->Cfg.Livery = FMath::Clamp(Q, 0, 5); Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")); if (FParse::Value(Cmd, TEXT("RallyTab="), Q)) { Sim->OpenControls(true); Sim->Tab = FMath::Clamp(Q, 0, 3); Sim->Row = 2; } FParse::Value(Cmd, TEXT("RallySteer="), Sim->TestSteer); }
+	if (TestPort > 0) { int32 Q; FParse::Value(Cmd, TEXT("RallyRow="), Sim->Row); if (FParse::Value(Cmd, TEXT("RallyStyle="), Q)) Sim->Cfg.Style = FMath::Clamp(Q, 0, 2); if (FParse::Value(Cmd, TEXT("RallyLivery="), Q)) Sim->Cfg.Livery = FMath::Clamp(Q, 0, 5); Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")); if (FParse::Value(Cmd, TEXT("RallyTab="), Q)) { Sim->OpenControls(true); Sim->Tab = FMath::Clamp(Q, 0, 3); Sim->Row = 2; } FParse::Value(Cmd, TEXT("RallySteer="), Sim->TestSteer); if (FParse::Value(Cmd, TEXT("RallyRain="), Q)) Sim->Cfg.Weather = FMath::Clamp(Q, 0, 1); }
 	Sim->Camera = Cam; Sim->Load(FMath::Clamp(Map, 0, 4), Seed); if (float Hard; TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCrash="), Hard)) Sim->Smash(Hard);
-	World = GetWorld()->SpawnActor<ARallyWorld>(); Car = GetWorld()->SpawnActor<ARallyCar>(); Dust = GetWorld()->SpawnActor<ARallyDust>(); Car->Sound->Sim = Sim; Car->Sound->Start();
+	World = GetWorld()->SpawnActor<ARallyWorld>(); Car = GetWorld()->SpawnActor<ARallyCar>(); Dust = GetWorld()->SpawnActor<ARallyDust>(); Gate = GetWorld()->SpawnActor<ARallyGate>(); Rain = GetWorld()->SpawnActor<ARallyRain>(); Crowd = GetWorld()->SpawnActor<ARallyCrowd>(); Car->Sound->Sim = Sim; Car->Sound->Start(); if (TestPort > 0) FParse::Value(Cmd, TEXT("RallyDirtWet="), Car->Wet);
 	if (APlayerController* P = GetWorld()->GetFirstPlayerController()) { P->Possess(Car); P->SetViewTarget(Car); P->bEnableClickEvents = true; }
 	FString At; if (FParse::Value(Cmd, TEXT("RallyShots="), At, false)) { TArray<FString> L; At.ParseIntoArray(L, TEXT(",")); for (const FString& Q : L) ShotAt.Add(FCString::Atod(*Q)); ShotNo = 0; FParse::Value(Cmd, TEXT("RallyShotName="), ShotName); if (FParse::Value(Cmd, TEXT("RallyShotCars="), At, false)) At.ParseIntoArray(ShotCar, TEXT(",")); }
+	Film = FRallyFilm::Make(*this); Cinema = NewObject<URallyCinema>(this); Cinema->FirstStart(*this, TestPort > 0);
 	if (FParse::Param(Cmd, TEXT("RallyAuto"))) { Sim->Key(EKeys::K); Sim->Mode = ERallyMode::Run; }
 }
 
-void ARallyGame::EndPlay(const EEndPlayReason::Type Reason) { if (Car && Car->Sound) Car->Sound->Stop(); if (Sim) Sim->Stop(); Super::EndPlay(Reason); }
+void ARallyGame::EndPlay(const EEndPlayReason::Type Reason) { if (Cinema) Cinema->Stop(); Film.Reset(); if (Car && Car->Sound) Car->Sound->Stop(); if (Sim) Sim->Stop(); Super::EndPlay(Reason); }
 
 /// For checking the look from the command line: a picture at each distance given, then quit. 100000 and up: keep driving for that many seconds.
 void ARallyGame::Shots(float Dt)
@@ -491,7 +504,7 @@ void ARallyGame::PlayTheme(float Dt)
 			Theme->OnAudioSingleEnvelopeValueNative.AddLambda([](const UAudioComponent*, const USoundWave*, const float V) { static double Next = 0; if (const double T = FPlatformTime::Seconds(); T > Next) { Next = T + 1; UE_LOG(LogRallyGame, Display, TEXT("Theme level %.7f"), V); } });
 		}
 	}
-	const float Want = Sim->Mode == ERallyMode::Menu && Sim->Cfg.Music ? FMath::Clamp((bQuiet ? .8f : (float)Sim->Cfg.Volume) * (float)Sim->Cfg.MusicVolume * 2, 0.f, 1.f) : 0;    // twice, as the radio does
+	const float Want = Sim->Mode == ERallyMode::Menu && Sim->Cfg.Music && !Cinema->Playing() ? FMath::Clamp((bQuiet ? .8f : (float)Sim->Cfg.Volume) * (float)Sim->Cfg.MusicVolume * 2, 0.f, 1.f) : 0;    // twice, as the radio does
 	ThemeLevel = FMath::FInterpConstantTo(ThemeLevel, Want, FMath::Min(Dt, .1f), Want > ThemeLevel ? .5f : .7f);
 	if (ThemeLevel > .001f) { if (!Theme->IsPlaying()) { Theme->Play(); UE_LOG(LogRallyGame, Display, TEXT("Theme starts")); } Theme->SetVolumeMultiplier(ThemeLevel); }
 	else if (Theme->IsPlaying()) { Theme->Stop(); UE_LOG(LogRallyGame, Display, TEXT("Theme stops")); }
@@ -500,9 +513,10 @@ void ARallyGame::PlayTheme(float Dt)
 void ARallyGame::Tick(float Dt)
 {
 	Super::Tick(Dt); if (!Sim || !Car) return;
-	if (Sim->Layout != Layout) { Layout = Sim->Layout; const bool W = Sim->Stage->Road == rally::Surf::Snow && !Sim->Stage->Mixed(); if (!Sun || W != bWinter) { if (Sun) Sun->Destroy(); bWinter = W; Sky(); } World->Show(Sim->Stage); }
+	if (const bool R = Sim->Cfg.Weather == 1; R != bRain) { bRain = R; if (Sun) { Sun->Destroy(); Sky(); } }
+	if (Sim->Layout != Layout) { Layout = Sim->Layout; const bool W = Sim->Stage->Road == rally::Surf::Snow && !Sim->Stage->Mixed(); if (!Sun || W != bWinter) { if (Sun) Sun->Destroy(); bWinter = W; Sky(); } Crowd->bRaining = bRain && !bWinter; Crowd->Show(Sim->Stage, *World); World->Show(Sim->Stage); Gate->Show(Sim->Stage, *World); Gate->SetWet(bRain && !bWinter); }
 	if (GEngine->GameViewport && GEngine->GameViewport->Viewport) { static bool Was = true; const bool Now = GEngine->GameViewport->Viewport->HasFocus(); if (Now != Was) { Was = Now; Sim->SetFocused(Now); } }
-	Sim->Poll(); if (Sim->bQuit) { Sim->bQuit = false; FPlatformMisc::RequestExit(false); }
+	Cinema->Step(*this, Dt); if (!Cinema->Playing()) Sim->Poll(); if (Sim->bQuit) { Sim->bQuit = false; FPlatformMisc::RequestExit(false); }
 	if (APlayerController* P = GetWorld()->GetFirstPlayerController()) { const bool bMouse = Sim->Mode != ERallyMode::Run && !Posing(); if (P->bShowMouseCursor != bMouse) { P->bShowMouseCursor = bMouse; if (bMouse) P->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false)); else P->SetInputMode(FInputModeGameOnly()); } }
 	// For checking the menus from the command line: presses these keys one after the other and writes down what they did.
 	static TArray<FString> Keys; static float KeyWait = -4; static bool bRead = false; if (!bRead) { bRead = true; FString K; int32 P; if (FParse::Value(FCommandLine::Get(), TEXT("RallyTest="), P) && FParse::Value(FCommandLine::Get(), TEXT("RallyKeys="), K, false)) K.ParseIntoArray(Keys, TEXT(",")); }
@@ -518,5 +532,6 @@ void ARallyGame::Tick(float Dt)
 		const FVector Now = Car->Eye->GetComponentLocation(); if (FVector::Dist(Now, Last) > 2000) Settle = 6; Last = Now; Settle -= FMath::Min(Dt, .1f);
 		if (const int32 On = Settle > 0 || GFrameCounter % 12 == 0 ? 1 : 0; Fresh && Fresh->GetInt() != On) Fresh->Set(On, ECVF_SetByCode);
 	}
-	PlayTheme(Dt); Shots(Dt); View = Sim->View(); Car->Follow(View, *Sim, *World, Dt); Dust->Blow(View, Car->WheelX(), Car->Eye->GetComponentLocation(), Dt, Sim->Mode == ERallyMode::Pause);
+	PlayTheme(Dt); Shots(Dt); if (Film) Film->Step(Dt); View = Sim->View(); if (Film) Film->Trim(View); Car->Follow(View, *Sim, *World, Dt); if (Film) Film->Aim(View, Dt); Dust->Blow(View, Car->WheelX(), Car->Eye->GetComponentLocation(), Dt, Sim->Mode == ERallyMode::Pause, Wet); if (const float W = bRain && !bWinter ? 1 : 0; W != Wet) { Wet = Car->Wet = W; Gate->SetWet(W); } Rain->Fall(bRain, Wet, *Sim, View, *Car, *World, Dt);
+	Crowd->Watch(View, Dt);
 }

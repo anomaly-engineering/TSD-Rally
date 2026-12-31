@@ -231,7 +231,8 @@ template <class S, class F> void Fields(S& s, F f)
     f("InvertLateralG", s.InvertLateralG); f("InvertLongitudinalG", s.InvertLongitudinalG); f("InvertSuspension", s.InvertSuspension); f("MirrorWorldX", s.MirrorWorldX);
     f("FfbGain", s.FfbGain); f("FfbInvert", s.FfbInvert); f("WheelDegrees", s.WheelDegrees); f("CarDegrees", s.CarDegrees);
     f("Volume", s.Volume); f("FovDegrees", s.FovDegrees); f("Car", s.Car); f("AutoGearbox", s.AutoGearbox); f("CoDriver", s.CoDriver);
-    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbChecked", s.FfbChecked);
+    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbChecked", s.FfbChecked); f("Weather", s.Weather);
+    f("IntroSeen", s.IntroSeen);
 }
 template <class B, class F> void BindingFields(B& b, F f)
 { f("Device", b.Device); f("Kind", b.Kind); f("Index", b.Index); f("Rest", b.Rest); f("Full", b.Full); f("Pov", b.Pov); }

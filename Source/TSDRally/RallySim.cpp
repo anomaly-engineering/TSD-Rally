@@ -33,7 +33,7 @@ void FRallySim::Start(void* Window, int32 TestPort)
 	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("settings.json"));
 	if (Cfg.Load(*File) == rally::LoadResult::Missing) UE_LOG(LogRallySim, Display, TEXT("No settings yet at %s"), *File);
 	if (Testing) { Cfg.UseForTest(TestPort); Cfg.ReadOnly = true; } LoadKeys();
-	Cfg.Level = rally::Clampi(Cfg.Level, 0, rally::Tsd::Levels - 1); Cfg.Car = rally::Clampi(Cfg.Car, 0, (int)rally::CarSpec::All().size() - 1); Cfg.Drive = rally::Clampi(Cfg.Drive, 0, 2); Cfg.Style = rally::Clampi(Cfg.Style, 0, 2); Cfg.Livery = rally::Clampi(Cfg.Livery, 0, 5); Cfg.DamageLevel = rally::Clampi(Cfg.DamageLevel, 0, 2);
+	Cfg.Level = rally::Clampi(Cfg.Level, 0, rally::Tsd::Levels - 1); Cfg.Car = rally::Clampi(Cfg.Car, 0, (int)rally::CarSpec::All().size() - 1); Cfg.Drive = rally::Clampi(Cfg.Drive, 0, 2); Cfg.Style = rally::Clampi(Cfg.Style, 0, 2); Cfg.Livery = rally::Clampi(Cfg.Livery, 0, 5); Cfg.DamageLevel = rally::Clampi(Cfg.DamageLevel, 0, 2); Cfg.Weather = rally::Clampi(Cfg.Weather, 0, 1);
 
 	rally::InputOptions O; const double T0 = FPlatformTime::Seconds(); O.AllowForce = !Testing;
 	O.ForceSource = [this, T0] { return Mode == ERallyMode::Run ? rally::DrivingForce(FfbRaw, FfbImpact, FPlatformTime::Seconds() - T0) : 0.f; };
@@ -56,20 +56,20 @@ void FRallySim::Stop()
 int32 FRallySim::NewSeed() { return Testing ? 100 + ++Seeds : FMath::RandRange(1, (1 << 28) - 1); }
 void FRallySim::Ahead(int32 Id)
 {
-	if (Id >= RStage::Rally || Prep[Id].valid()) return; const int32 Seed = NewSeed(), Level = Cfg.Level;
-	Prep[Id] = std::async(std::launch::async, [Id, Seed, Level] { return std::shared_ptr<RStage>(RStage::Make(Id, Seed, Level)); });
+	if (Id >= RStage::Rally || Prep[Id].valid()) return; const int32 Seed = NewSeed(), Level = Cfg.Level; const bool bWet = Rainy(Id);
+	Prep[Id] = std::async(std::launch::async, [Id, Seed, Level, bWet] { return std::shared_ptr<RStage>(RStage::Make(Id, Seed, Level, bWet)); });
 }
 std::shared_ptr<RStage> FRallySim::Fetch(int32 Id)
 {
-	if (Id >= RStage::Rally) return RStage::Make(Id, 0); std::shared_ptr<RStage> St = Prep[Id].valid() ? Prep[Id].get() : std::shared_ptr<RStage>(RStage::Make(Id, NewSeed(), Cfg.Level));
-	return St->Pace == Cfg.Level ? St : std::shared_ptr<RStage>(RStage::Make(Id, St->Seed, Cfg.Level));
+	if (Id >= RStage::Rally) return RStage::Make(Id, 0, 0, Rainy(Id)); std::shared_ptr<RStage> St = Prep[Id].valid() ? Prep[Id].get() : std::shared_ptr<RStage>(RStage::Make(Id, NewSeed(), Cfg.Level, Rainy(Id)));
+	return St->Pace == Cfg.Level && St->Wet == Rainy(Id) ? St : std::shared_ptr<RStage>(RStage::Make(Id, St->Seed, Cfg.Level, Rainy(Id)));
 }
 
 void FRallySim::Load(int32 Id, int32 Seed)
 {
-	std::shared_ptr<RStage> St = Seed > 0 && Id < RStage::Rally ? std::shared_ptr<RStage>(RStage::Make(Id, Seed, Cfg.Level)) : Fetch(Id);
+	std::shared_ptr<RStage> St = Seed > 0 && Id < RStage::Rally ? std::shared_ptr<RStage>(RStage::Make(Id, Seed, Cfg.Level, Rainy(Id))) : Fetch(Id);
 	{ FScopeLock L(&Gate); Score.reset(); Car = std::make_unique<rally::Car>(*St, Cfg.Car, (rally::Axles)(int)Cfg.Drive); Stage = St; Map = Id; Layout++; NewNotes = true; }
-	Restart(); Ahead(Id);
+	Restart(); Ahead(Id); UE_LOG(LogRallySim, Display, TEXT("Stage %d, road %d, %s, first average %d"), Id, St->Seed, St->Wet ? TEXT("wet") : TEXT("dry"), St->CastAt(St->StartS + 1));
 }
 
 void FRallySim::Restart()
@@ -123,7 +123,7 @@ void FRallySim::Run()
 	const double T0 = FPlatformTime::Seconds(); double Done = 0; constexpr float Dt = 0.001f;
 	while (!Quit)
 	{
-		FPlatformProcess::SleepNoStats(0.001f); const double Now = FPlatformTime::Seconds() - T0; if (Now - Done > 0.05) Done = Now - 0.05;
+		FPlatformProcess::SleepNoStats(0.001f); const bool bFilm = FilmTime >= 0; const double Now = bFilm ? FilmTime.load() : FPlatformTime::Seconds() - T0; if (!bFilm && Now - Done > 0.05) Done = Now - 0.05;
 		if (NewNotes) { std::vector<rally::CallNote> N; double End = 0; { FScopeLock L(&Gate); NewNotes = false; for (const rally::Note& Q : Stage->Notes) N.push_back({ Q.S, Q.End, Q.Dir, Q.Text }); End = Stage->FinishS; } Mate->Use(N, End); bVoiceTold = false; }
     if (!bVoiceTold && !NewNotes && Mate->Ready()) { bVoiceTold = true; UE_LOG(LogTemp, Display, TEXT("Co-driver: %d calls ready, %d phrases by the Windows voice"), (int)Mate->Calls().size(), Mate->Spoken()); }
 		while (Done < Now)
@@ -134,11 +134,11 @@ void FRallySim::Run()
 				auto Paddle = [&](int32 D) { if (Car->AutoBox) { if (D < 0 && Car->Gear <= 1 && FMath::Abs(Car->SpeedMs) < 4) Car->RequestGear(-1); else if (D > 0 && Car->Gear < 1) Car->RequestGear(1); } else if (D > 0) Car->ShiftUp(); else Car->ShiftDown(); };
 				for (int N = Input->TakeUp(); N > 0; N--) Paddle(1); for (int N = Input->TakeDown(); N > 0; N--) Paddle(-1);
 				const int Lever = Input->Lever(); if (Lever != rally::InputSystem::NoLever) Car->Lever(Lever);
-				const rally::Controls C = AutoDrive ? rally::AutoDriver::Drive(*Car, Map == RStage::Lab ? 0.45f : rally::Tsd::Skill(Cfg.Level), AutoSteer, Dt, Score ? Score->Cap(Car->S) : 1e9) : ReadControls(Dt);
+				const rally::Controls C = AutoDrive ? rally::AutoDriver::Drive(*Car, Map == RStage::Lab ? 0.45f : rally::Tsd::Skill(Cfg.Level), AutoSteer, Dt, Score ? Score->Cap(Car->S) * FilmPace : 1e9) : ReadControls(Dt);
 				Car->Step(Dt, C); Car->Hits.clear(); RunTime += Dt;
 				if (AutoDrive)
 				{
-					Stuck = Car->V.Length() < 1 || Car->Up.Y < 0.3f || FMath::Abs(Car->D) > Stage->HW[(int)Car->S] + 4 ? Stuck + Dt : 0;
+					Stuck = FilmPace > 0 && (Car->V.Length() < 1 || Car->Up.Y < 0.3f || FMath::Abs(Car->D) > Stage->HW[(int)Car->S] + 4) ? Stuck + Dt : 0;      // a car told to wait is not stuck
 					if (Stuck > 3) { Stuck = 0; AutoSteer = 0; if (Finished) { Car->Reset(RStage::GridS); Car->Harm.Repair(); Score = Stage->Timed() ? std::make_unique<rally::Tsd>(*Stage) : nullptr; LapTime = 0; Finished = false; } else Car->Reset(Car->S + 3); }
 				}
 				if (!Finished && Car->S > Stage->StartS) LapTime += Dt;
@@ -155,6 +155,7 @@ void FRallySim::Run()
 			if (bRun && !Finished && !NewNotes) if (const rally::CoDriver::Call* Call = Mate->Step(Car->S, Car->SpeedMs, Out->Talking())) if (Cfg.CoDriver) Out->Say(Mate->Clip(Call->Text));
 			FeedSound();
 		}
+		FilmDone = Done;
 	}
 }
 
@@ -209,13 +210,17 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 		{ TEXT("Start stage"), TEXT("") },
 		{ TEXT("Garage"), Str(rally::CarSpec::All()[Cfg.Car].Name) + TEXT(", ") + StyleNames[Cfg.Car][Cfg.Style] },
 		{ TEXT("Stage"), Str(RStage::MapName(LoadAt > 0 ? NextMap : Map)) },
+		{ TEXT("Weather"), Cfg.Weather == 0 ? TEXT("Dry") : (LoadAt > 0 ? NextMap : Map) == 2 ? TEXT("Snowfall") : TEXT("Rain") },
 		{ TEXT("Average speed"), Str(rally::Tsd::Paces[Cfg.Level].Name) },
 		{ TEXT("Co-driver"), Cfg.CoDriver ? TEXT("On") : TEXT("Off") },
 		{ TEXT("Radio"), Cfg.Music ? Str(rally::Radio::StationName(Cfg.Station)) : FString(TEXT("Off")) },
 		{ TEXT("Damage"), Cfg.DamageLevel == 0 ? TEXT("Off") : Cfg.DamageLevel == 1 ? TEXT("Looks only") : TEXT("Realistic") },
 		{ TEXT("Controls and options"), TEXT("") },
-		{ TEXT("Quit game"), TEXT("") } };
+		{ TEXT("Quit game"), TEXT("") },
+		{ TEXT("How to play"), TEXT(""), {}, 0, TEXT(""), -1, -1, DoHowTo } };      // stays last: it is found by its Do, and drawn beside the first row
 }
+
+bool FRallySim::OnHowTo() const { if (Mode != ERallyMode::Menu || bGarage || bControls) return false; const TArray<FRow> R = Rows(); return R.IsValidIndex(Row) && R[Row].Do == DoHowTo; }
 
 void FRallySim::Press()
 {
@@ -232,7 +237,8 @@ void FRallySim::Press()
 		Row = 0; return;
 	}
 	if (bGarage) { if (Row >= 5) { bGarage = false; Row = 1; } else Turn(1); return; }
-	switch (Row) { case 0: if (LoadAt > 0) { LoadAt = 0; Load(NextMap); } Mode = ERallyMode::Run; Row = 0; if (Input->HasWheel() && !Input->ForceOn()) Say(FString::Printf(TEXT("Force feedback is off. %s turns it on"), *KeyName("ffb"))); break; case 1: bGarage = true; Row = 0; break; case 7: OpenControls(true); break; case 8: bQuit = true; break; default: Turn(1); }
+	if (OnHowTo()) { bHowTo = true; return; }
+	switch (Row) { case 0: if (LoadAt > 0) { LoadAt = 0; Load(NextMap, NextSeed); } Mode = ERallyMode::Run; Row = 0; if (Input->HasWheel() && !Input->ForceOn()) Say(FString::Printf(TEXT("Force feedback is off. %s turns it on"), *KeyName("ffb"))); break; case 1: bGarage = true; Row = 0; break; case 8: OpenControls(true); break; case 9: bQuit = true; break; default: Turn(1); }
 }
 
 void FRallySim::Pick(int32 InRow, int32 Option)
@@ -243,7 +249,7 @@ void FRallySim::Pick(int32 InRow, int32 Option)
 		if (InRow == 0) { if (R[0].Options.IsValidIndex(Option)) { Tab = Option; Note.Reset(); } } else if (R[InRow].Act >= 0) { Col = FMath::Clamp(Option, 0, 1); Begin(R[InRow].Act); } else Adjust(InRow, Option ? 1 : -1);
 		return;
 	}
-	if (Mode == ERallyMode::Menu && !bGarage) { if (InRow >= 2 && InRow <= 6) { Row = InRow; Turn(Option ? 1 : -1); } return; }
+	if (Mode == ERallyMode::Menu && !bGarage) { if (InRow >= 2 && InRow <= 7) { Row = InRow; Turn(Option ? 1 : -1); } return; }
 	if (Mode != ERallyMode::Menu || !bGarage) return; const TArray<FRow> R = Rows(); if (!R.IsValidIndex(InRow) || !R[InRow].Options.IsValidIndex(Option)) return; Row = InRow; if (R[InRow].Now == Option) return;
 	switch (InRow)
 	{
@@ -319,7 +325,7 @@ void FRallySim::ClearCell()
 	const TArray<FRow> R = Rows(); if (!R.IsValidIndex(Row) || R[Row].Act < 0) return; const FAction& Q = Actions()[R[Row].Act];
 	if (Col == 0 && Q.Key.IsValid()) { KeyNow[R[Row].Act] = FKey(); KeepKeys(); Note = FString::Printf(TEXT("%s has no key now."), Q.Name); } else if (Q.Wheel) { Input->Clear(Q.Wheel); Note = FString::Printf(TEXT("%s is off the wheel now."), Q.Name); }
 }
-void FRallySim::OpenControls(bool bOpen) { bControls = bOpen; Listen = -1; SureReset = 0; Note.Reset(); Row = bOpen ? 0 : Mode == ERallyMode::Pause ? 2 : 7; if (bOpen) Tab = Col = 0; }
+void FRallySim::OpenControls(bool bOpen) { bControls = bOpen; Listen = -1; SureReset = 0; Note.Reset(); Row = bOpen ? 0 : Mode == ERallyMode::Pause ? 2 : 8; if (bOpen) Tab = Col = 0; }
 void FRallySim::Adjust(int32 InRow, int32 Dir)
 {
 	if (Tab != 3) return;
@@ -351,7 +357,8 @@ FString FRallySim::ControlHelp() const
 
 void FRallySim::Turn(int32 Dir)
 {
-	if (Mode == ERallyMode::Menu && !bGarage && !bControls && Row >= 7) { Row = Row == 7 ? 8 : 7; return; }      // these two stand side by side
+	if (OnHowTo()) { Row = 0; return; } if (Mode == ERallyMode::Menu && !bGarage && !bControls && Row == 0) { Row = Rows().Num() - 1; return; }      // the film stands beside the first row
+	if (Mode == ERallyMode::Menu && !bGarage && !bControls && Row >= 8) { Row = Row == 8 ? 9 : 8; return; }      // these two stand side by side
 	if (bControls)
 	{
 		const TArray<FRow> R = Rows(); if (!R.IsValidIndex(Row)) return; SureReset = 0; Note.Reset(); if (Row == 0) Tab = (Tab + Dir + 4) % 4;
@@ -361,11 +368,12 @@ void FRallySim::Turn(int32 Dir)
 	if (bGarage) { const TArray<FRow> R = Rows(); if (R.IsValidIndex(Row) && R[Row].Options.Num()) Pick(Row, Step(R[Row].Now, R[Row].Options.Num())); return; }
 	switch (Row)
 	{
-	case 2: NextMap = Step(LoadAt > 0 ? NextMap : Map, 5); LoadAt = Soon; break;
-	case 3: Cfg.Level = Step(Cfg.Level, rally::Tsd::Levels); if (LoadAt <= 0) NextMap = Map; LoadAt = Soon; break;
-	case 4: Cfg.CoDriver = !Cfg.CoDriver; break;
-	case 5: { const int32 N = Step(Cfg.Music ? Cfg.Station + 1 : 0, rally::Radio::StationCount + 1); Cfg.Music = N > 0; if (N > 0) { Cfg.Station = N - 1; if (Sound) Sound->Tuner().Tune(N - 1); } break; }
-	case 6: Cfg.DamageLevel = Step(Cfg.DamageLevel, 3); { FScopeLock L(&Gate); if (Car) { Car->Harm.Repair(); Car->Harm.Mode = Cfg.DamageLevel; } } break;
+	case 2: NextMap = Step(LoadAt > 0 ? NextMap : Map, 5); NextSeed = 0; LoadAt = Soon; break;
+	case 3: Cfg.Weather = Step(Cfg.Weather, 2); if (LoadAt <= 0) { NextMap = Map; NextSeed = Stage ? Stage->Seed : 0; } LoadAt = Soon; break;      // the same road, with the grip and the average speeds of the new weather
+	case 4: Cfg.Level = Step(Cfg.Level, rally::Tsd::Levels); if (LoadAt <= 0) NextMap = Map; NextSeed = 0; LoadAt = Soon; break;
+	case 5: Cfg.CoDriver = !Cfg.CoDriver; break;
+	case 6: { const int32 N = Step(Cfg.Music ? Cfg.Station + 1 : 0, rally::Radio::StationCount + 1); Cfg.Music = N > 0; if (N > 0) { Cfg.Station = N - 1; if (Sound) Sound->Tuner().Tune(N - 1); } break; }
+	case 7: Cfg.DamageLevel = Step(Cfg.DamageLevel, 3); { FScopeLock L(&Gate); if (Car) { Car->Harm.Repair(); Car->Harm.Mode = Cfg.DamageLevel; } } break;
 	default: return;
 	}
 	if (!Testing) Cfg.Save();
@@ -385,7 +393,7 @@ void FRallySim::Poll()
 		}
 		bSetupWas = bSetup;
 	}
-	if (LoadAt > 0 && FPlatformTime::Seconds() > LoadAt) { LoadAt = 0; Load(NextMap); } }
+	if (LoadAt > 0 && FPlatformTime::Seconds() > LoadAt) { LoadAt = 0; Load(NextMap, NextSeed); } }
 
 void FRallySim::Act(const std::string& Id)
 {
@@ -424,7 +432,7 @@ bool FRallySim::Key(const FKey& K)
 	}
 	if (Mode != ERallyMode::Run)
 	{
-		const int32 N = Rows().Num(); if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; return true; }
+		if (K == EKeys::Down && OnHowTo()) Row = 0; const int32 N = Rows().Num(); if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; return true; }
 		if (K == EKeys::Left || K == EKeys::Right) { Turn(K == EKeys::Left ? -1 : 1); return true; } if (K == EKeys::Enter) { Press(); return true; }
 	}
 	if (bGarage && Mode == ERallyMode::Menu && K == EKeys::Escape) { bGarage = false; Row = 1; return true; }

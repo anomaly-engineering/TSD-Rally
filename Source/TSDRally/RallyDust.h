@@ -14,7 +14,7 @@ class ARallyDust : public AActor
 public:
 	ARallyDust();
 	/// Once a frame. WheelX: half the track in metres. bFrozen holds everything still, for the pause screen.
-	void Blow(const FRallyView& V, float WheelX, const FVector& Eye, float Dt, bool bFrozen);
+	void Blow(const FRallyView& V, float WheelX, const FVector& Eye, float Dt, bool bFrozen, float Wet = 0);
 
 private:
 	struct FPuff { FVector At, Vel; FLinearColor Tint; float Age, Life, From, To, Deep, Seed, Turn; };

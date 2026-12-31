@@ -64,23 +64,32 @@ struct Lk {
     o.T=float3(t,sqrt(saturate(1-dot(t,t)))); return o; }
   Layer Mix(Layer a, Layer b, float w){ Layer o; o.C=lerp(a.C,b.C,w); o.T=lerp(a.T,b.T,w); o.A=lerp(a.A,b.A,w); return o; }
 };
-Lk L; L.S=View.MaterialTextureBilinearWrapedSampler; L.W=WP.xy*.01; L.Dx=ddx(L.W); L.Dy=ddy(L.W);
+struct Rings { float2 ring(float2 p,float t){ float2 i=floor(p); float3 h=frac(i.xyx*float3(.1031,.1030,.0973)); h+=dot(h,h.yxz+33.33); h=frac((h.xxy+h.yzz)*h.zyx); float k=t*(.75+.6*h.z)+h.x*7.3, a=frac(k); // rings that spread from where a drop fell; each time elsewhere
+  float2 d=p-i-.5-(frac(h.xy+floor(k)*float2(.37,.61))-.5)*.36; float r=length(d), w=r-a*.30; return d/max(r,.02)*sin(w*62)*exp(-w*w*420)*(1-a)*(1-a)*smoothstep(.5,.4,max(abs(p.x-i.x-.5),abs(p.y-i.y-.5))); } };
+Rings Rg; Lk L; L.S=View.MaterialTextureBilinearWrapedSampler; L.W=WP.xy*.01; L.Dx=ddx(L.W); L.Dy=ddy(L.W);
 float2 W=L.W; float Snow=saturate(VC.r), Tar=saturate(VC.g), Off=saturate(VC.b), Tr=saturate(VCa); float Dist=length(WP-Cam)*.01;
-float big=L.F.N(W/37)*.6+L.F.N(W/11)*.4, mid=L.F.N(W/3.1), fine=L.F.N(W/.55);
+{ float tk=(abs(UV.x-.35*sin(UV.y/37))-.8)/.3; if (Off<.999) Tr=lerp(exp(-tk*tk)*(1-Off),Tr,smoothstep(.02,.2,Snow)); } // worked out here, so that near and far pieces of road agree
+float damp=0; float big=L.F.N(W/37)*.6+L.F.N(W/11)*.4, mid=L.F.N(W/3.1), fine=L.F.N(W/.55);
 Layer g; g.C=0; g.T=float3(0,0,1); g.A=float3(1,.9,0);
 [branch] if (Off<.999) {
   Layer r=L.Get(GrC,GrN,GrA,2.3,1), k=L.Get(GfC,GfN,GfA,1.9,1);
   // The scans are dry southern ground; these grade them to a northern forest.
-  float rl=dot(r.C,float3(.3,.59,.11)); r.C=lerp(r.C,rl*float3(1.14,.98,.82),.72)*1.02; k.C*=float3(.40,.37,.335);
-  float loose=saturate((1-Tr)*1.25-.30+(mid-.5)*.8); g=L.Mix(r,k,loose*.8);
-  g.C*=lerp(1,.72,Tr*.9)*lerp(.86,1.12,big); g.A.g=saturate(g.A.g*lerp(1,.86,Tr)); g.T.xy*=lerp(1.25,.7,Tr);
-  [branch] if (Tar>.001) { Layer t=L.Get(AsC,AsN,AsA,3.1,1); float dirt=saturate(.55*smoothstep(.55,.9,mid*.6+big*.5)+.55*smoothstep(.0,.35,Off)); t.C=lerp(t.C*lerp(.80,1.05,big)*lerp(1,.80,Tr*.6),g.C,dirt*.45); t.A.g=lerp(t.A.g*lerp(1,.86,Tr),g.A.g,dirt*.6); g=L.Mix(g,t,Tar); }
+  float rl=dot(r.C,float3(.3,.59,.11)); r.C=lerp(r.C,rl*float3(1.03,.97,.89),.80)*.41*lerp(.70,1.1,r.A.r); k.C=lerp(k.C,dot(k.C,float3(.3,.59,.11))*float3(1.04,.97,.89),.6)*.25;
+  // Ruts: noise drawn out along the road, as many tyres leave it.
+  float wob=L.F.N(float2(UV.y/11,3))*1.6; float rut=smoothstep(.40,.74,L.F.N(float2(UV.x*4.3+wob,UV.y/9))*.65+L.F.N(float2(UV.x*9.7+wob*2,UV.y/5+40))*.35); damp=smoothstep(.46,.70,big*.62+mid*.38+Tr*.10)*(1-Tar);
+  float loose=saturate((1-Tr)*1.25-.30+(mid-.5)*.8-rut*.45); g=L.Mix(r,k,loose*.85); g.C*=lerp(1.10,.70,rut)*lerp(1,.60,damp); g.T.xy+=float2(0,(rut-.5)*.10);
+  g.C*=lerp(1,.72,Tr*.9)*lerp(.86,1.12,big); g.A.g=saturate(g.A.g*lerp(1,.86,Tr)); g.T.xy*=lerp(1.7,.85,Tr);
+  [branch] if (Tar>.001) { Layer t=L.Get(AsC,AsN,AsA,3.1,1); float dirt=saturate(.55*smoothstep(.55,.9,mid*.6+big*.5)+.55*smoothstep(.0,.35,Off)); t.C=lerp(t.C,dot(t.C,float3(.3,.59,.11)).xxx,.6)*.44*lerp(.78,1.12,big);
+    // Painted lines, worn by weather and wheels: dashes in the middle, a line along each edge.
+    float aa=max(fwidth(UV.x),.004), wear=smoothstep(.30,.62,L.F.N(W/.21)*.45+fine*.3+mid*.35), dash=step(frac(UV.y/12),.34);
+    float ln=max((1-smoothstep(.055,.055+aa,abs(UV.x)))*dash,1-smoothstep(.055,.055+aa,abs(abs(UV.x)-(HwUV.x-.30)))); ln*=wear*saturate(.06/aa); t.C=lerp(t.C,float3(.46,.46,.44),ln*.85);
+    t.C=lerp(t.C*lerp(1,.84,Tr*.6),g.C,dirt*.45); t.A.g=lerp(t.A.g*lerp(1,.86,Tr),g.A.g,dirt*.6); g=L.Mix(g,t,Tar); }
 }
 [branch] if (Off>.001) {
   float far=smoothstep(60,240,Dist); Layer f=L.Get(FoC,FoN,FoA,3.2,1), v=L.Get(LgC,LgN,LgA,2.6,1);
-  f.C*=float3(.30,.265,.25); { float vl=dot(v.C,float3(.3,.59,.11)); v.C=lerp(v.C*float3(.22,.27,.20),vl*float3(.215,.255,.095),.40)*lerp(.62,1.38,L.F.N(W/.16)*.45+fine*.55); }
+  f.C=lerp(f.C,dot(f.C,float3(.3,.59,.11)).xxx,.25)*float3(.165,.150,.128); { float vl=dot(v.C,float3(.3,.59,.11)); v.C=lerp(v.C*float3(.105,.145,.095),vl*float3(.080,.125,.044),.45)*lerp(.62,1.38,L.F.N(W/.16)*.45+fine*.55); }
   float wood=smoothstep(.36,.66,Wood*.7+(big-.5)*.7+(mid-.5)*.35+.12); Layer o=L.Mix(v,f,wood);
-  float3 far3=lerp(float3(.052,.064,.024),float3(.040,.045,.022),wood)*lerp(.8,1.2,big); o.C=lerp(o.C*lerp(.78,1.18,big),far3,far*.75);
+  float3 far3=lerp(float3(.022,.034,.013),float3(.018,.024,.012),wood)*lerp(.8,1.2,big); o.C=lerp(o.C*lerp(.78,1.18,big),far3,far*.75);
   float steep=smoothstep(.80,.62,NW.z+(mid-.5)*.18); [branch] if (steep>.001) { Layer q=L.Get(RoC,RoN,RoA,4.7,1); q.C*=float3(.55,.52,.50); o=L.Mix(o,q,steep); }
   o.A.g=max(o.A.g,.82);
   g=L.Mix(g,o,saturate(Off*1.5-.5+(fine-.5)*.9*step(.001,Off)*step(Off,.999)+.0));
@@ -93,11 +102,42 @@ Layer g; g.C=0; g.T=float3(0,0,1); g.A=float3(1,.9,0);
   float cover=saturate(Snow*1.7-.35+(g.A.r-.75)*-.6*(1-Snow)); cover*=lerp(1,smoothstep(.52,.70,NW.z+(mid-.5)*.12),Off); g=L.Mix(g,s,cover);
 }
 g.T.xy*=lerp(1,.35,smoothstep(40,300,Dist)); float3 nn=normalize(NW*g.T.z+float3(g.T.xy,0)); nn=normalize(nn);
-Nrm=nn; Rgh=clamp(g.A.g,.05,1); Occ=lerp(1,g.A.r,.85); Spc=lerp(.36,.16,Off*(1-Snow)); { float dull=(1-smoothstep(.3,.6,Snow))*(1-smoothstep(.3,.6,Tar*(1-Off))); Rgh=lerp(Rgh,max(Rgh,.88),dull); Spc=lerp(Spc,.20,dull); } return g.C;
+Nrm=nn; Rgh=clamp(g.A.g,.05,1); Occ=lerp(1,g.A.r,.85); Spc=lerp(.36,.16,Off*(1-Snow)); { float dull=(1-smoothstep(.3,.6,Snow))*(1-smoothstep(.3,.6,Tar*(1-Off))); float wet=damp*(1-Off); Rgh=lerp(Rgh,max(Rgh,lerp(.88,.56,wet)),dull); Spc=lerp(Spc,lerp(.20,.38,wet),dull); }
+// Rain. Wet is 0 on a dry day, and then nothing here runs.
+float rain=Wet*(1-smoothstep(.12,.45,Snow)); [branch] if (rain>.001) {
+  float on=1-Off, tar=Tar*on, flat1=smoothstep(.984,.997,NW.z), lum=dot(g.C,float3(.3,.59,.11));
+  // Water stands where the ground is low: in the wheel tracks, along the edge of the tarmac, and in the hollows between the stones.
+  float low=L.F.N(float2(UV.x*1.15+3,UV.y/3.9))*.52+L.F.N(float2(UV.x*2.7+9,UV.y/1.4))*.30+fine*.18+(big-.5)*.30+Tr*lerp(.17,.10,Tar)+(.75-g.A.r)*lerp(.22,.10,Tar);
+  low+=Tar*.10*smoothstep(.55,.10,abs(abs(UV.x)-(HwUV.x-.12))); float brim=lerp(.655,.640,Tar), pud=smoothstep(brim,brim+.045,low)*on*flat1*rain, shore=smoothstep(brim-.17,brim,low)*on;
+  // Soaked ground is darker, because light gets lost in the water between the grains; the film on tarmac fills its grain.
+  float3 soak=lerp(lerp(g.C,lum*float3(1.22,.97,.70),.55)*lerp(.36,.25,shore),g.C*lerp(.42,.28,max(Tr*.6,shore)),Tar); g.C=lerp(g.C,lerp(soak,g.C*lerp(.58,.62,Wood),Off),rain);
+  float film=lerp(lerp(.70,.38,max(Tr*.5,shore)),lerp(.30,.11,saturate(Tr*.55+shore*.7))+.10*(mid-.5),Tar)+(g.A.g-.8)*.25; film=lerp(film,.82,saturate(Off*1.6)); Rgh=lerp(Rgh,min(Rgh,film),rain); Spc=lerp(Spc,lerp(lerp(lerp(.11,.24,shore),.40,Tar),.14,saturate(Off*1.6)),rain);
+  g.T.xy*=lerp(1,lerp(.85,.50,Tar),rain*on); nn=normalize(NW*g.T.z+float3(g.T.xy,0));
+  // Puddles: level, smooth, a little muddy on gravel; rings where drops fall, close by only.
+  [branch] if (pud>.003) {
+    float3 lie=normalize(lerp(NW,float3(0,0,1),.5)); [branch] if (Dist<26) { float2 rp=(Rg.ring(W*6.1,Time)+Rg.ring(L.F.R(W,1.1)*8.7+3.1,Time*1.17+.4)+Rg.ring(L.F.R(W,2.3)*4.3+7.7,Time*.9+.7))*smoothstep(26,7,Dist); lie=normalize(lie+float3(rp*.20,0)); }
+    g.C=lerp(g.C,lerp(float3(.040,.032,.023),g.C*.55,Tar),pud*.85); Rgh=lerp(Rgh,.035,pud); Spc=lerp(Spc,.28,pud); Occ=lerp(Occ,1,pud*.7); nn=normalize(lerp(nn,lie,smoothstep(.1,.8,pud))); }
+  Nrm=nn;
+}
+return g.C;
 """
 
 
+def weather():
+    """What the game tells all materials about the weather. Wet: 0 dry, 1 soaked."""
+    if LIB.does_asset_exist(OUT + "/MPC_Weather"):
+        return unreal.load_asset(OUT + "/MPC_Weather")
+    c = TOOLS.create_asset("MPC_Weather", OUT, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+    p = unreal.CollectionScalarParameter()
+    p.set_editor_property("parameter_name", "Wet")
+    p.set_editor_property("default_value", 0.0)
+    c.set_editor_property("scalar_parameters", [p])
+    LIB.save_loaded_asset(c)
+    return c
+
+
 def ground():
+    wet = weather()
     m = fresh("M_Ground")
     m.set_editor_property("tangent_space_normal", False)
     m.set_editor_property("two_sided", False)
@@ -117,6 +157,10 @@ def ground():
     M.connect_material_expressions(cp, "", ct, "")
     vc = node(m, unreal.MaterialExpressionVertexColor, -1300, 240)
     nw = node(m, unreal.MaterialExpressionVertexNormalWS, -1300, 420)
+    uv0 = node(m, unreal.MaterialExpressionTextureCoordinate, -1300, 520, coordinate_index=0)
+    uv1 = node(m, unreal.MaterialExpressionTextureCoordinate, -1300, 600, coordinate_index=1)
+    ins += [("UV", uv0, ""), ("HwUV", uv1, "")]
+    ins += [("Wet", node(m, unreal.MaterialExpressionCollectionParameter, -1300, 700, collection=wet, parameter_name="Wet"), ""), ("Time", node(m, unreal.MaterialExpressionTime, -1300, 780), "")]
     ins += [("WP", wt, ""), ("Cam", ct, ""), ("VC", vc, ""), ("VCa", vc, "A"), ("Wood", vc, "A"), ("NW", nw, "")]
     f1, f3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
     c = custom(m, -300, 0, GROUND, ins, [("Nrm", f3), ("Rgh", f1), ("Occ", f1), ("Spc", f1)])
@@ -245,6 +289,9 @@ def masks():
 ONLY = globals().get("ONLY", "")
 if ONLY == "dust":
     dust()
+    raise SystemExit
+if ONLY == "ground":
+    ground()
     raise SystemExit
 r = [masks()]
 dust()

@@ -13,7 +13,7 @@ ARallyDust::ARallyDust()
 	Cards->NumCustomDataFloats = 5;
 }
 
-void ARallyDust::Blow(const FRallyView& V, float WheelX, const FVector& Eye, float Dt, bool bFrozen)
+void ARallyDust::Blow(const FRallyView& V, float WheelX, const FVector& Eye, float Dt, bool bFrozen, float Wet)
 {
 	if (!Cards->GetStaticMesh())
 	{
@@ -28,9 +28,10 @@ void ARallyDust::Blow(const FRallyView& V, float WheelX, const FVector& Eye, flo
 		for (int32 I = 0; I < 4; I++)
 		{
 			const FRallyView::FWheel& W = V.Wheels[I]; if (!W.Ground) continue;
-			const bool Snow = W.On == rally::Surf::Snow, Tar = W.On == rally::Surf::Tarmac, Loose = !Snow && !Tar; const float Slide = FMath::Clamp(W.Rho - (Tar ? 1.3f : .8f), 0.f, 3.f);
-			const float Rate = Tar ? Slide * FMath::Min(Pace * 2 + 6, 26.f) : FMath::Clamp((Pace - 3) * 1.6f, 0.f, 38.f) * (I < 2 ? .3f : 1.f) + Slide * FMath::Min(Pace * 1.5f + 4, 18.f);
-			Owed[I] += Rate * Dt;
+			const bool Ice = W.On == rally::Surf::Ice, Snow = Ice || W.On == rally::Surf::Snow, Tar = W.On == rally::Surf::Tarmac, Loose = !Snow && !Tar; const float Slide = FMath::Clamp(W.Rho - (Tar ? 1.3f : .8f), 0.f, 3.f);
+			const float Rate = Tar ? Slide * FMath::Min(Pace * 2 + 6, 26.f) : FMath::Clamp((Pace - 3) * 1.6f, 0.f, 38.f) * (I < 2 ? .3f : 1.f) * (Ice ? .2f : 1.f) + Slide * FMath::Min(Pace * 1.5f + 4, 18.f) * (Ice ? .5f : 1.f);
+			const bool Soaked = Wet > .5f && !Snow;      // no dust in the rain: the tyres throw up a fine spray, brown from gravel
+			Owed[I] += (Soaked ? FMath::Clamp((Pace - 5) * 2.2f, 0.f, Tar ? 48.f : 34.f) * (I < 2 ? .45f : 1.f) + Slide * FMath::Min(Pace, 10.f) : Rate) * Dt;
 			for (; Owed[I] >= 1; Owed[I] -= 1)
 			{
 				if (Puffs.Num() >= Most) Puffs.RemoveAtSwap(0, EAllowShrinking::No);
@@ -39,6 +40,7 @@ void ARallyDust::Blow(const FRallyView& V, float WheelX, const FVector& Eye, flo
 				const float Strong = FMath::Clamp(Pace / 28 + Slide * .3f, .25f, 1.f);
 				P.Life = (Snow ? 1.3f : Tar ? 1.6f : 2.6f) * Dice.FRandRange(.7f, 1.3f); P.From = Tar ? 25 : 42; P.To = (Snow ? 240 : Tar ? 230 : 400) * Dice.FRandRange(.7f, 1.25f); P.Deep = (Snow ? .55f : Tar ? .28f : .50f) * Strong;
 				P.Tint = Snow ? FLinearColor(.80f, .84f, .90f) : Loose ? FLinearColor(.36f, .30f, .235f) : FLinearColor(.55f, .55f, .56f);
+				if (Soaked) { P.Life = (Tar ? 1.15f : .8f) * Dice.FRandRange(.6f, 1.3f); P.From = 16; P.To = (Tar ? 210 : 150) * Dice.FRandRange(.6f, 1.3f); P.Deep = (Tar ? .52f : .46f) * FMath::Clamp(Pace / 30, .2f, 1.f); P.Vel = V.Vel * Dice.FRandRange(.45f, .92f) + Dice.VRand() * (40 + Pace * 3) + FVector(0, 0, 50 + Pace * 4); P.Tint = Tar ? FLinearColor(.66f, .69f, .72f) : FLinearColor(.34f, .305f, .26f); }
 			}
 		}
 		for (int32 I = Puffs.Num() - 1; I >= 0; I--)

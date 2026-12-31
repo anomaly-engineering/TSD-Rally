@@ -267,7 +267,15 @@ def frame(t):
     tubes(t, [[(-w1 + .01, a1[1] + .004, a1[2] + .02), (w2 - .01, a2[1], a2[2] - .02)], [(w1 - .01, a1[1] + .004, a1[2] + .02), (-w2 + .01, a2[1], a2[2] - .02)]], .015, mirror=False)
     # back stays and engine cradle
     e = B['stay']
-    M([a2, (a2[0] - .03, a2[1] - .05, a2[2] + .10), e[0], *e[1:]])
+    # One tube from the hoop over the engine, down behind the lamps and into the lower rail, so the frame closes on itself.
+    end = [(.500, .215, 1.480)] if k == 1 else [(e[1][0] - .005, .10, e[1][2] + .035), (.34, -.100, 1.52)]
+    M([a2, (a2[0] - .03, a2[1] - .05, a2[2] + .10), e[0], *e[1:], *end])
+    if k == 1:
+        for s in (-1, 1):   # foot plates on the bed
+            t.box((s * .500, .208, 1.482), (.045, .005, .045), .003, seg=1, **SATIN)
+    else:
+        tubes(t, [[(-e[1][0], e[1][1], e[1][2]), (e[1][0], e[1][1], e[1][2])], [(-.34, -.100, 1.50), (.34, -.100, 1.50)]], .019, mirror=False)
+        gusset(t, e[1], e[0], end[0]), gusset(t, end[1], (.35, -.17, .98), end[0])
     M([(TX - .02, waist - .02, .70), (.46, .33, 1.02), e[0]])
     tubes(t, [[(-e[0][0], e[0][1], e[0][2]), (e[0][0], e[0][1], e[0][2])]], .019, mirror=False)
     for c, p, q in ((a1, a0, a2), (a2, a1, foot), (a0, a1, (TX, -.2, a0[2]))):
@@ -566,7 +574,8 @@ def rear_wing_(t):
     o.loft([np.stack([np.full(len(pl), w + d), y + pl[:, 1], z + pl[:, 0]], -1) for d in (0, .005)], col=(.02, .02, .022), mat=(.25, 0, CARBON))
     st = corners([(-.05, -.23), (.02, -.23), (.09, .015), (-.02, -.005)], .008, .004)
     o.loft([np.stack([np.full(len(st), .30 + d), y + st[:, 1], z - .10 + st[:, 0]], -1) for d in (-.003, .003)], **SHEET)
-    o.tube([(.30, y - .19, z - .10), (.50, .885, .70)], .012, seg=12, **BLACKTUBE)
+    o.tube([(.30, y - .19, z - .10), (.48, .932, .645)], .012, seg=12, **BLACKTUBE)      # braces to the hoop and to the tube over the engine
+    o.tube([(.30, y - .19, z - .10), (.30, B['stay'][0][1], B['stay'][0][2])], .012, seg=12, **BLACKTUBE)
     t.put(o, mirror=True)
 
 
@@ -620,7 +629,8 @@ def rear_bar(m):
         plate(m, (0, -.035, z + .004), 1)
     else:
         z = 1.84 if KIND == 0 else 1.90
-        tubes(m, [[(.34, -.10, 1.50), (.36, -.09, z - .06), (.36, .06, z), (.36, .17, 1.52)]], .019, .06)
+        e1 = B['stay'][1]
+        tubes(m, [[(.34, -.10, 1.51), (.36, -.09, z - .06), (.36, .06, z), (e1[0], e1[1] - .03, e1[2] + .06), (e1[0], e1[1] - .005, e1[2] + .005)]], .019, .06)
         tubes(m, [[(-.36, .06, z), (.36, .06, z)]], .019, mirror=False)
         plate(m, (.0, .125, z - .012), 1)
 
@@ -669,7 +679,7 @@ def build():
         roof(P['Paint'], t)
         light_bar(P, a1[1] + .085, a1[2] - .030, .47)
         spare(t, (0, .615, 1.17), -.16)
-        tubes(t, [[(.40, .515, .84), (.30, .505, 1.10), (.22, .46, 1.45)]], .017)
+        tubes(t, [[(.40, B['cage'][0][1] - .02, .694), (.37, .500, .86), (.30, .505, 1.10), (.22, .46, 1.45), (.22, B['stay'][1][1], B['stay'][1][2])]], .017)
         tubes(t, [[(-.30, .505, 1.10), (.30, .505, 1.10)]], .017, mirror=False)
     # aerial
     q = A(a2[0] - .06, a2[1] + (.05 if KIND else .02), a2[2] - .03)

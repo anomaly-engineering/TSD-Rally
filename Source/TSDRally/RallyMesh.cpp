@@ -20,7 +20,7 @@ UStaticMesh* MakeRallyMesh(UObject* Outer, const TArray<FMeshData>& Lods, UMater
 		Res.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(true);
 		Res.VertexBuffers.PositionVertexBuffer.Init(D.V, false);
 		FStaticMeshVertexBufferFlags Flags; Flags.bNeedsCPUAccess = false; Flags.bUseBackwardsCompatibleF16TruncUVs = false;
-		Res.VertexBuffers.StaticMeshVertexBuffer.Init(D.V, 1, Flags);
+		Res.VertexBuffers.StaticMeshVertexBuffer.Init(D.V, 2, Flags);
 		Res.VertexBuffers.ColorVertexBuffer.Init(D.V, false);
 		Res.bHasColorVertexData = true;
 

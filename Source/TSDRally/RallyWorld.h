@@ -33,6 +33,10 @@ public:
 	virtual void Tick(float Dt) override;
 	/// Height of the drawn ground in metres, simulation axes.
 	double Ground(double X, double Z) const;
+	/// Places where no bushes, young trees or rocks grow. Set before Show; Bare is emptied by ARallyCrowd::Show, so add others after that.
+	void KeepClear(double X, double Z, double Radius) { const FVector P(X, Z, Radius); const int32 G = FMath::CeilToInt(Radius / 8); for (int32 J = -G; J <= G; J++) for (int32 I = -G; I <= G; I++) Bare.FindOrAdd(FIntPoint(FMath::FloorToInt(X / 8) + I, FMath::FloorToInt(Z / 8) + J)).Add(P); }
+	bool IsClear(double X, double Z) const { if (const TArray<FVector>* L = Bare.Find(FIntPoint(FMath::FloorToInt(X / 8), FMath::FloorToInt(Z / 8)))) for (const FVector& P : *L) if (FMath::Square(P.X - X) + FMath::Square(P.Y - Z) < P.Z * P.Z) return true; return false; }
+	TMap<FIntPoint, TArray<FVector>> Bare;
 
 	UPROPERTY(config) FSoftObjectPath RoadMaterial;
 	UPROPERTY(config) FSoftObjectPath LandMaterial;

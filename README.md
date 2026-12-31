@@ -1,7 +1,9 @@
 # TSD Rally: Time-Speed-Distance
 
 A rally game made with Unreal Engine 5.9: keep to the target average speed over generated stages.
-Five types of car with three bodies each, damage, telemetry over UDP for haptics.
+Five types of car with three bodies each, damage, rain and wet roads, spectators, telemetry over UDP for haptics.
+
+New to this kind of rally? Watch `Content/Rally/Film/TSD Rally - How to play.mp4`.
 
 ## Folders
 
@@ -22,3 +24,5 @@ Large files are stored with Git LFS, so install Git LFS before cloning.
 The finished game is not included here.
 
 The font Barlow Condensed is under the SIL Open Font License (`Content/Rally/Fonts/OFL.txt`).
+
+The voices are synthetic: the co-driver was made with Kokoro (Apache 2.0) and the narrator of the film with Chatterbox (MIT).

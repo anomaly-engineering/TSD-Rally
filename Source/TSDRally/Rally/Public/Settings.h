@@ -64,6 +64,8 @@ struct SettingsData
     Shared<float> MusicVolume = 0.5f;
     Shared<bool> Damage = true;                      // from the original game, kept for its file
     Shared<int> DamageLevel = 2;                     // 0 off, 1 looks only, 2 realistic
+    Shared<int> Weather = 0;                         // 0 dry, 1 rain
+    Shared<bool> IntroSeen = false;                  // the film plays by itself only once
 };
 
 enum class LoadResult { Loaded, Missing, Damaged, Unreadable };
