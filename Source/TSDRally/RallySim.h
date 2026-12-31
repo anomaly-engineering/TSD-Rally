@@ -6,6 +6,7 @@
 #include "Rally/Public/Car.h"
 #include "Rally/Public/CoDriver.h"
 #include "Rally/Public/Input.h"
+#include "Rally/Public/Rewards.h"
 #include "Rally/Public/Settings.h"
 #include "Rally/Public/Telemetry.h"
 #include <atomic>
@@ -20,9 +21,10 @@ enum class ERallyMode : uint8 { Menu, Run, Pause };
 struct FRallyView
 {
 	FVector Pos = FVector::ZeroVector, Fwd = FVector::ForwardVector, Up = FVector::UpVector, Vel = FVector::ZeroVector;
-	double Px = 0, Py = 0, Pz = 0, S = 0, D = 0; float Speed = 0, Rpm = 0, MaxRpm = 8000, Steer = 0, Throttle = 0, Brake = 0, Impact = 0, GLat = 0, GLon = 0, Boost = 0; int32 Gear = 1, Kind = 0, Style = 0, Livery = 0;
+	double Px = 0, Py = 0, Pz = 0, S = 0, D = 0; float Speed = 0, Rpm = 0, MaxRpm = 8000, Steer = 0, Throttle = 0, Brake = 0, Impact = 0, GLat = 0, GLon = 0, Boost = 0; int32 Gear = 1, Kind = 0, Style = 0, Livery = 0, Rims = 0, Lamps = 0;
 	struct FWheel { float Spin = 0, Steer = 0, C = 0, X = 0, Z = 0, W = 0, Rho = 0; bool Ground = false; rally::Surf On = rally::Surf::Gravel; } Wheels[4];
 	float HubY = 0, Radius = 0.3f, LapTime = 0; double Late = 0, Points = 0; bool Timed = false, Finished = false;
+	rally::Prize Won;                                // once Finished, on a timed stage
 	rally::Damage Harm;
 };
 
@@ -63,9 +65,9 @@ public:
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
 	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
 	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
-	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo };
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop };
 	TArray<FRow> Rows() const;
-	int32 Row = 0; bool bQuit = false, bGarage = false, bHowTo = false;     // bHowTo: the player asks for the film
+	int32 Row = 0; bool bQuit = false, bGarage = false, bShop = false, bHowTo = false;     // bHowTo: the player asks for the film
 
 	/// Everything that can be given a key or a button. Id is the name in the settings file; Wheel the name of the binding, null if it cannot be on a wheel.
 	struct FAction { const char* Id; const TCHAR* Name; const char* Wheel; FKey Key; int32 Tab; const TCHAR* Hint; };
@@ -93,7 +95,19 @@ public:
 
 	static const TCHAR* DriveNames[3];
 	static const TCHAR* StyleNames[5][3];
-	struct FLivery { const TCHAR* Name; FLinearColor A, B, C; float Pattern, Metal; }; static const FLivery Liveries[6];
+	struct FLivery { const TCHAR* Name; FLinearColor A, B, C; float Pattern, Metal; int32 Decal, Price; }; static constexpr int32 Paints = 14; static const FLivery Liveries[Paints];
+	/// Wheel finishes and headlight colours; the first of each is the car's own. Finish: shine of the wheel as roughness, Metal 0 paint to 1 metal.
+	struct FExtra { const TCHAR* Name; FLinearColor C; float Metal, Finish; int32 Price; }; static constexpr int32 RimCount = 8, LampCount = 5; static const FExtra Rims[RimCount], Lamps[LampCount];
+
+	/// The style shop, a page of the garage. Shelf: 0 paint, 1 wheels, 2 headlights. What is looked at there is on the car at once, but only stays if it is owned.
+	static constexpr int32 Shelves = 3; int32 Try[Shelves] = { -1, -1, -1 }; bool bSure = false;
+	static int32 ShelfSize(int32 Shelf); static const TCHAR* ItemName(int32 Shelf, int32 I); static int32 Price(int32 Shelf, int32 I);
+	bool Owns(int32 Shelf, int32 I) const; int32 Worn(int32 Shelf) const;      // Worn: what the player chose of the things that are theirs
+	int32 Shown(int32 Shelf) const { return Try[Shelf] >= 0 ? Try[Shelf] : Worn(Shelf); }
+	TArray<int32> OwnedPaints() const;
+	bool Cheapest(int32& Shelf, int32& I) const;     // the cheapest thing that is not owned yet
+	void OpenShop(bool bOpen); FString ShopHelp() const;
+	bool bPayAll = false; void KeepIn(const FString& File);      // for tests: pay auto-driven runs too, and save to a file of their own
 	static const int32 TypeOrder[5];                 // vehicle types in the order the garage shows them
 	static FString Clock(double T);
 
@@ -111,7 +125,8 @@ private:
 	int32 NextMap = 0, NextSeed = 0; double LoadAt = 0; bool Rainy(int32 Id) const { return Cfg.Weather == 1 && Id != 2; }
 
 	FCriticalSection Gate;                           // guards Car, Score and the fields below it
-	std::unique_ptr<rally::Car> Car; std::unique_ptr<rally::Tsd> Score;
+	std::unique_ptr<rally::Car> Car; std::unique_ptr<rally::Tsd> Score; rally::Prize Won; std::atomic<bool> bUnpaid{ false };
+	void Browse(int32 Shelf, int32 I); void Buy(int32 Shelf); void Save() { if (!Testing || bKeepTest) Cfg.Save(); } bool bKeepTest = false;
 	double RunTime = 0, LapTime = 0; bool Finished = false; float AutoSteer = 0, Stuck = 0;
 	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
 	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false; bool bVoiceTold = false;

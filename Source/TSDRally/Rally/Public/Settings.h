@@ -66,6 +66,9 @@ struct SettingsData
     Shared<int> DamageLevel = 2;                     // 0 off, 1 looks only, 2 realistic
     Shared<int> Weather = 0;                         // 0 dry, 1 rain
     Shared<bool> IntroSeen = false;                  // the film plays by itself only once
+    Shared<int> Wheels = 0, Lamps = 0;               // finish of the wheels and colour of the headlights, 0 as the car came
+    Shared<int> Credits = 0, StagesDone = 0;         // earned by finishing stages; they buy looks and nothing else
+    Shared<int> OwnPaints = 0, OwnWheels = 0, OwnLamps = 0;      // what was bought, a bit for each
 };
 
 enum class LoadResult { Loaded, Missing, Damaged, Unreadable };

@@ -14,13 +14,26 @@ using RStage = rally::Stage;
 const TCHAR* FRallySim::DriveNames[3] = { TEXT("All-wheel drive"), TEXT("Front-wheel drive"), TEXT("Rear-wheel drive") };
 const TCHAR* FRallySim::StyleNames[5][3] = { { TEXT("Notchback"), TEXT("Fastback"), TEXT("Classic") }, { TEXT("Sport"), TEXT("Off-roader"), TEXT("Crossover coupe") }, { TEXT("Three-door"), TEXT("Wide-body"), TEXT("Classic") }, { TEXT("Single cab"), TEXT("Crew cab"), TEXT("Desert racer") }, { TEXT("Sand rail"), TEXT("Side-by-side"), TEXT("Dune racer") } };
 const int32 FRallySim::TypeOrder[5] = { 4, 2, 0, 1, 3 };
-const FRallySim::FLivery FRallySim::Liveries[6] = {
-	{ TEXT("Works blue"), FLinearColor(.008f, .045f, .24f), FLinearColor(.70f, .71f, .72f), FLinearColor(.80f, .19f, .015f), 0, .35f },
-	{ TEXT("Violet"), FLinearColor(.095f, .014f, .25f), FLinearColor(.42f, .24f, .80f), FLinearColor(.72f, .72f, .74f), 1, .35f },
-	{ TEXT("White"), FLinearColor(.74f, .75f, .76f), FLinearColor(.020f, .021f, .024f), FLinearColor(.55f, .012f, .016f), 2, 0 },
-	{ TEXT("Red"), FLinearColor(.42f, .010f, .012f), FLinearColor(.72f, .72f, .72f), FLinearColor(.020f, .021f, .024f), 3, .15f },
-	{ TEXT("Black and gold"), FLinearColor(.010f, .010f, .011f), FLinearColor(.50f, .30f, .07f), FLinearColor(.50f, .30f, .07f), 4, .2f },
-	{ TEXT("Forest"), FLinearColor(.012f, .085f, .035f), FLinearColor(.80f, .62f, .03f), FLinearColor(.72f, .72f, .72f), 5, .25f } };
+const FRallySim::FLivery FRallySim::Liveries[Paints] = {
+	{ TEXT("Works blue"), FLinearColor(.008f, .045f, .24f), FLinearColor(.70f, .71f, .72f), FLinearColor(.80f, .19f, .015f), 0, .35f, 0, 0 },
+	{ TEXT("Violet"), FLinearColor(.095f, .014f, .25f), FLinearColor(.42f, .24f, .80f), FLinearColor(.72f, .72f, .74f), 1, .35f, 1, 0 },
+	{ TEXT("White"), FLinearColor(.74f, .75f, .76f), FLinearColor(.020f, .021f, .024f), FLinearColor(.55f, .012f, .016f), 2, 0, 2, 0 },
+	{ TEXT("Red"), FLinearColor(.42f, .010f, .012f), FLinearColor(.72f, .72f, .72f), FLinearColor(.020f, .021f, .024f), 3, .15f, 3, 0 },
+	{ TEXT("Black and gold"), FLinearColor(.010f, .010f, .011f), FLinearColor(.50f, .30f, .07f), FLinearColor(.50f, .30f, .07f), 4, .2f, 4, 0 },
+	{ TEXT("Forest"), FLinearColor(.012f, .085f, .035f), FLinearColor(.80f, .62f, .03f), FLinearColor(.72f, .72f, .72f), 5, .25f, 5, 0 },
+	{ TEXT("Sunset orange"), FLinearColor(.62f, .115f, .008f), FLinearColor(.020f, .021f, .024f), FLinearColor(.74f, .74f, .74f), 3, .2f, 0, 400 },
+	{ TEXT("Raspberry"), FLinearColor(.40f, .012f, .11f), FLinearColor(.74f, .74f, .74f), FLinearColor(.020f, .021f, .024f), 5, .35f, 0, 500 },
+	{ TEXT("Glacier"), FLinearColor(.24f, .46f, .60f), FLinearColor(.010f, .040f, .15f), FLinearColor(.74f, .74f, .74f), 1, .4f, 2, 500 },
+	{ TEXT("Desert sand"), FLinearColor(.42f, .29f, .155f), FLinearColor(.070f, .036f, .018f), FLinearColor(.52f, .10f, .018f), 2, 0, 2, 600 },
+	{ TEXT("Electric lime"), FLinearColor(.33f, .60f, .018f), FLinearColor(.012f, .013f, .014f), FLinearColor(.012f, .013f, .014f), 2, .1f, 2, 750 },
+	{ TEXT("Midnight teal"), FLinearColor(.004f, .085f, .105f), FLinearColor(.50f, .30f, .07f), FLinearColor(.50f, .30f, .07f), 4, .6f, 4, 900 },
+	{ TEXT("Copper"), FLinearColor(.55f, .20f, .080f), FLinearColor(.015f, .015f, .016f), FLinearColor(.015f, .015f, .016f), 0, .9f, 0, 1200 },
+	{ TEXT("Liquid silver"), FLinearColor(.74f, .75f, .77f), FLinearColor(.012f, .013f, .014f), FLinearColor(.55f, .012f, .016f), 3, 1, 2, 1500 } };
+const FRallySim::FExtra FRallySim::Rims[RimCount] = {
+	{ TEXT("As it came"), FLinearColor(.45f, .46f, .48f), 1, .27f, 0 }, { TEXT("Gloss white"), FLinearColor(.74f, .75f, .76f), 0, .22f, 300 }, { TEXT("Satin black"), FLinearColor(.016f, .017f, .018f), 0, .42f, 300 }, { TEXT("Gold"), FLinearColor(.78f, .47f, .11f), 1, .27f, 450 },
+	{ TEXT("Rally red"), FLinearColor(.50f, .012f, .012f), 0, .24f, 450 }, { TEXT("Bronze"), FLinearColor(.36f, .19f, .085f), 1, .33f, 600 }, { TEXT("Electric blue"), FLinearColor(.012f, .13f, .72f), .5f, .24f, 600 }, { TEXT("Mirror chrome"), FLinearColor(.88f, .89f, .90f), 1, .07f, 900 } };
+const FRallySim::FExtra FRallySim::Lamps[LampCount] = {
+	{ TEXT("As it came"), FLinearColor(1, 1, 1), 0, 0, 0 }, { TEXT("Rally yellow"), FLinearColor(1.15f, .74f, .06f), 0, 0, 250 }, { TEXT("Ice blue"), FLinearColor(.30f, .72f, 1.5f), 0, 0, 300 }, { TEXT("Green"), FLinearColor(.10f, 1.35f, .22f), 0, 0, 400 }, { TEXT("Violet"), FLinearColor(.72f, .20f, 1.6f), 0, 0, 500 } };
 FString FRallySim::Clock(double T) { return FString::Printf(TEXT("%d:%05.2f"), (int32)T / 60, FMath::Fmod(T, 60.0)); }
 
 FRallySim::FRallySim() { FMemory::Memzero(&Held, sizeof(Held)); }
@@ -32,8 +45,8 @@ void FRallySim::Start(void* Window, int32 TestPort)
 	Testing = TestPort > 0;
 	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("settings.json"));
 	if (Cfg.Load(*File) == rally::LoadResult::Missing) UE_LOG(LogRallySim, Display, TEXT("No settings yet at %s"), *File);
-	if (Testing) { Cfg.UseForTest(TestPort); Cfg.ReadOnly = true; } LoadKeys();
-	Cfg.Level = rally::Clampi(Cfg.Level, 0, rally::Tsd::Levels - 1); Cfg.Car = rally::Clampi(Cfg.Car, 0, (int)rally::CarSpec::All().size() - 1); Cfg.Drive = rally::Clampi(Cfg.Drive, 0, 2); Cfg.Style = rally::Clampi(Cfg.Style, 0, 2); Cfg.Livery = rally::Clampi(Cfg.Livery, 0, 5); Cfg.DamageLevel = rally::Clampi(Cfg.DamageLevel, 0, 2); Cfg.Weather = rally::Clampi(Cfg.Weather, 0, 1);
+	if (Testing) { Cfg.UseForTest(TestPort); Cfg.ReadOnly = true; } LoadKeys(); Cfg.Credits = FMath::Max(0, (int32)Cfg.Credits);
+	Cfg.Level = rally::Clampi(Cfg.Level, 0, rally::Tsd::Levels - 1); Cfg.Car = rally::Clampi(Cfg.Car, 0, (int)rally::CarSpec::All().size() - 1); Cfg.Drive = rally::Clampi(Cfg.Drive, 0, 2); Cfg.Style = rally::Clampi(Cfg.Style, 0, 2); Cfg.Livery = rally::Clampi(Cfg.Livery, 0, Paints - 1); if (!Owns(0, Cfg.Livery)) Cfg.Livery = 0; Cfg.Wheels = rally::Clampi(Cfg.Wheels, 0, RimCount - 1); if (!Owns(1, Cfg.Wheels)) Cfg.Wheels = 0; Cfg.Lamps = rally::Clampi(Cfg.Lamps, 0, LampCount - 1); if (!Owns(2, Cfg.Lamps)) Cfg.Lamps = 0; Cfg.DamageLevel = rally::Clampi(Cfg.DamageLevel, 0, 2); Cfg.Weather = rally::Clampi(Cfg.Weather, 0, 1);
 
 	rally::InputOptions O; const double T0 = FPlatformTime::Seconds(); O.AllowForce = !Testing;
 	O.ForceSource = [this, T0] { return Mode == ERallyMode::Run ? rally::DrivingForce(FfbRaw, FfbImpact, FPlatformTime::Seconds() - T0) : 0.f; };
@@ -50,7 +63,7 @@ void FRallySim::Stop()
 	if (!Thread.joinable()) return;
 	Quit = true; Thread.join(); timeEndPeriod(1);
 	Input.reset(); rally::TelemetryFrame F; if (Car) { FillTelemetry(F, true); Tele->Finish(F); } Tele.reset(); Mate.reset();
-	if (!Testing) Cfg.Save();
+	Save();
 }
 
 int32 FRallySim::NewSeed() { return Testing ? 100 + ++Seeds : FMath::RandRange(1, (1 << 28) - 1); }
@@ -69,7 +82,7 @@ void FRallySim::Load(int32 Id, int32 Seed)
 {
 	std::shared_ptr<RStage> St = Seed > 0 && Id < RStage::Rally ? std::shared_ptr<RStage>(RStage::Make(Id, Seed, Cfg.Level, Rainy(Id))) : Fetch(Id);
 	{ FScopeLock L(&Gate); Score.reset(); Car = std::make_unique<rally::Car>(*St, Cfg.Car, (rally::Axles)(int)Cfg.Drive); Stage = St; Map = Id; Layout++; NewNotes = true; }
-	Restart(); Ahead(Id); UE_LOG(LogRallySim, Display, TEXT("Stage %d, road %d, %s, first average %d"), Id, St->Seed, St->Wet ? TEXT("wet") : TEXT("dry"), St->CastAt(St->StartS + 1));
+	Restart(); Ahead(Id); UE_LOG(LogRallySim, Display, TEXT("Stage %d, road %d, %s, first average %d, finish at %.0f m"), Id, St->Seed, St->Wet ? TEXT("wet") : TEXT("dry"), St->CastAt(St->StartS + 1), St->FinishS);
 }
 
 void FRallySim::Restart()
@@ -78,7 +91,7 @@ void FRallySim::Restart()
 	Car->Reset(RStage::GridS); Car->SetAuto(Cfg.AutoGearbox || AutoDrive);
 	// Let it sink onto its springs with the brakes on, so it stands on the road from the first picture.
 	{ rally::Controls Hold; Hold.Brake = Hold.Handbrake = 1; for (int32 I = 0; I < 1200; I++) Car->Step(0.001f, Hold); Car->Hits.clear(); Car->Impact = 0; Car->Harm.Repair(); Car->Harm.Mode = Cfg.DamageLevel; }
-	LapTime = RunTime = 0; Finished = false; AutoSteer = 0; Word.clear(); Score = Stage->Timed() ? std::make_unique<rally::Tsd>(*Stage) : nullptr;
+	LapTime = RunTime = 0; Finished = false; Won = {}; AutoSteer = 0; Word.clear(); Score = Stage->Timed() ? std::make_unique<rally::Tsd>(*Stage) : nullptr;
 }
 void FRallySim::Jump(double S) { FScopeLock L(&Gate); if (!Car) return; Car->Reset(S); AutoSteer = 0; if (Score) Score->Jump(S, LapTime); }
 
@@ -143,7 +156,7 @@ void FRallySim::Run()
 				}
 				if (!Finished && Car->S > Stage->StartS) LapTime += Dt;
 				rally::Tsd::Pass P; if (Score && !Finished) { Score->Auto |= AutoDrive; if (Score->Step(Car->S, LapTime, P)) { Word = rally::CoDriver::Verdict(P.Late); WordAt = Now; } }
-				if (!Finished && Car->S >= Stage->FinishS) Finished = true;
+				if (!Finished && Car->S >= Stage->FinishS) { Finished = true; if (Score) { Won = rally::Reward(*Score, Stage->Pace, Stage->Wet, bPayAll); bUnpaid = true; } }
 			}
 			FfbRaw = Car->FfbRaw; FfbImpact = Car->Impact; SteerNow = Car->SteerPos;
 			if (Done >= Now && TelOn && Tele->Due(Now)) { rally::TelemetryFrame F; FillTelemetry(F, !bRun); Tele->Fill(F); Tele->Send(); }
@@ -163,10 +176,10 @@ FRallyView FRallySim::View()
 {
 	FRallyView V; FScopeLock L(&Gate); if (!Car) return V; const rally::Car& C = *Car;
 	V.Pos = ToUE(C.Px, C.Py, C.Pz); V.Fwd = ToUE(C.Fwd) / 100; V.Up = ToUE(C.Up) / 100; V.Vel = ToUE(C.V); V.Px = C.Px; V.Py = C.Py; V.Pz = C.Pz; V.S = C.S; V.D = C.D; V.Speed = C.SpeedMs; V.Rpm = C.Rpm(); V.MaxRpm = C.Spec.MaxRpm; V.Steer = C.SteerPos;
-	V.Throttle = C.In.Throttle; V.Brake = C.In.Brake; V.Impact = C.Impact; V.GLat = C.GLat; V.GLon = C.GLon; V.Boost = C.Boost; V.Gear = C.Gear; V.Kind = Cfg.Car; V.Style = Cfg.Style; V.Livery = Cfg.Livery; V.HubY = C.Spec.HubY0; V.Radius = C.Spec.Radius;
+	V.Throttle = C.In.Throttle; V.Brake = C.In.Brake; V.Impact = C.Impact; V.GLat = C.GLat; V.GLon = C.GLon; V.Boost = C.Boost; V.Gear = C.Gear; V.Kind = Cfg.Car; V.Style = Cfg.Style; V.Livery = Shown(0); V.Rims = Shown(1); V.Lamps = Shown(2); V.HubY = C.Spec.HubY0; V.Radius = C.Spec.Radius;
 	for (int32 I = 0; I < 4; I++) { const rally::Wheel& W = C.Wh[I]; FRallyView::FWheel& Q = V.Wheels[I]; Q.Spin = W.Spin; Q.Steer = W.Steer; Q.C = W.C; Q.X = W.X; Q.Z = W.Z; Q.W = W.W; Q.Rho = W.Rho; Q.Ground = W.Ground; Q.On = W.Ct.Type; }
 	if (TestSteer != 0) { V.Steer = TestSteer; V.Wheels[0].Steer = V.Wheels[1].Steer = TestSteer * .5f; }
-	V.Harm = C.Harm; V.LapTime = (float)LapTime; V.Finished = Finished; if (Score) { V.Timed = true; V.Late = Score->Late; V.Points = Score->Points(); } return V;
+	V.Harm = C.Harm; V.LapTime = (float)LapTime; V.Finished = Finished; if (Score) { V.Timed = true; V.Late = Score->Late; V.Points = Score->Points(); V.Won = Won; } return V;
 }
 
 // ---- menu
@@ -196,15 +209,21 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 		R.Add({ Tab == 3 ? TEXT("Reset options to defaults") : TEXT("Reset controls to defaults"), TEXT("") }); R.Last().Do = DoReset;
 		R.Add({ TEXT("Back"), TEXT("") }); return R;
 	}
+	if (bShop && bGarage && Mode == ERallyMode::Menu)
+	{
+		TArray<FRow> R; static const TCHAR* const Names[] = { TEXT("Paint"), TEXT("Wheels"), TEXT("Headlights") };
+		for (int32 I = 0; I < Shelves; I++) { FRow Q; Q.Name = Names[I]; Q.Now = Shown(I); for (int32 J = 0; J < ShelfSize(I); J++) Q.Options.Add(ItemName(I, J)); Q.Value = Q.Options[Q.Now]; R.Add(MoveTemp(Q)); }
+		R.Add({ TEXT("Back to the garage"), TEXT("") }); return R;
+	}
 	if (Mode == ERallyMode::Pause) return { { TEXT("Carry on"), TEXT("") }, { TEXT("Restart stage"), TEXT("") }, { TEXT("Controls and options"), TEXT("") }, { TEXT("Main menu"), TEXT("") }, { TEXT("Quit game"), TEXT("") } };
 	if (bGarage)
 	{
 		TArray<FRow> R; auto Add = [&R](const TCHAR* Name, int32 Now, TArray<FString> Options) { FRow Q; Q.Name = Name; Q.Value = Options[Now]; Q.Options = MoveTemp(Options); Q.Now = Now; R.Add(MoveTemp(Q)); };
 		TArray<FString> L; int32 At = 0; for (int32 I = 0; I < 5; I++) { L.Add(Str(rally::CarSpec::All()[TypeOrder[I]].Name)); if (TypeOrder[I] == Cfg.Car) At = I; } Add(TEXT("Vehicle"), At, L);
 		L.Reset(); for (const TCHAR* N : StyleNames[Cfg.Car]) L.Add(N); Add(TEXT("Body style"), Cfg.Style, L);
-		L.Reset(); for (const FLivery& Q : Liveries) L.Add(Q.Name); Add(TEXT("Livery"), Cfg.Livery, L);
+		L.Reset(); const TArray<int32> Mine = OwnedPaints(); for (int32 P : Mine) L.Add(Liveries[P].Name); Add(TEXT("Livery"), FMath::Max(0, Mine.IndexOfByKey((int32)Cfg.Livery)), L);
 		Add(TEXT("Gearbox"), Cfg.AutoGearbox ? 0 : 1, { TEXT("Automatic"), TEXT("Manual") }); Add(TEXT("Drivetrain"), Cfg.Drive, { TEXT("All wheels"), TEXT("Front wheels"), TEXT("Rear wheels") });
-		R.Add({ TEXT("Done"), TEXT("") }); return R;
+		R.Add({ TEXT("Style shop"), TEXT("") }); R.Last().Do = DoShop; R.Add({ TEXT("Done"), TEXT("") }); return R;
 	}
 	return {
 		{ TEXT("Start stage"), TEXT("") },
@@ -236,7 +255,8 @@ void FRallySim::Press()
 		switch (Row) { case 0: Mode = ERallyMode::Run; break; case 1: Restart(); Mode = ERallyMode::Run; break; case 2: OpenControls(true); return; case 3: Mode = ERallyMode::Menu; Load(Map); break; case 4: bQuit = true; break; default: break; }
 		Row = 0; return;
 	}
-	if (bGarage) { if (Row >= 5) { bGarage = false; Row = 1; } else Turn(1); return; }
+	if (bShop) { if (Row >= Shelves) OpenShop(false); else Buy(Row); return; }
+	if (bGarage) { if (Row == 5) OpenShop(true); else if (Row > 5) { bGarage = false; Row = 1; } else Turn(1); return; }
 	if (OnHowTo()) { bHowTo = true; return; }
 	switch (Row) { case 0: if (LoadAt > 0) { LoadAt = 0; Load(NextMap, NextSeed); } Mode = ERallyMode::Run; Row = 0; if (Input->HasWheel() && !Input->ForceOn()) Say(FString::Printf(TEXT("Force feedback is off. %s turns it on"), *KeyName("ffb"))); break; case 1: bGarage = true; Row = 0; break; case 8: OpenControls(true); break; case 9: bQuit = true; break; default: Turn(1); }
 }
@@ -250,17 +270,53 @@ void FRallySim::Pick(int32 InRow, int32 Option)
 		return;
 	}
 	if (Mode == ERallyMode::Menu && !bGarage) { if (InRow >= 2 && InRow <= 7) { Row = InRow; Turn(Option ? 1 : -1); } return; }
-	if (Mode != ERallyMode::Menu || !bGarage) return; const TArray<FRow> R = Rows(); if (!R.IsValidIndex(InRow) || !R[InRow].Options.IsValidIndex(Option)) return; Row = InRow; if (R[InRow].Now == Option) return;
+	if (Mode != ERallyMode::Menu || !bGarage) return; const TArray<FRow> R = Rows(); if (!R.IsValidIndex(InRow) || !R[InRow].Options.IsValidIndex(Option)) return; Row = InRow; if (bShop) { if (R[InRow].Now == Option) Buy(InRow); else Browse(InRow, Option); return; } if (R[InRow].Now == Option) return;
 	switch (InRow)
 	{
 	case 0: Cfg.Car = TypeOrder[Option]; Rebuild(); break;
 	case 1: Cfg.Style = Option; break;
-	case 2: Cfg.Livery = Option; break;
+	case 2: Cfg.Livery = OwnedPaints()[Option]; break;
 	case 3: Cfg.AutoGearbox = Option == 0; { FScopeLock L(&Gate); if (Car) Car->SetAuto(Cfg.AutoGearbox || AutoDrive); } break;
 	case 4: Cfg.Drive = Option; Rebuild(); break;
 	default: return;
 	}
 	if (!Testing) Cfg.Save();
+}
+
+// ---- the style shop
+
+int32 FRallySim::ShelfSize(int32 Shelf) { return Shelf == 0 ? Paints : Shelf == 1 ? RimCount : LampCount; }
+const TCHAR* FRallySim::ItemName(int32 Shelf, int32 I) { return Shelf == 0 ? Liveries[I].Name : Shelf == 1 ? Rims[I].Name : Lamps[I].Name; }
+int32 FRallySim::Price(int32 Shelf, int32 I) { return Shelf == 0 ? Liveries[I].Price : Shelf == 1 ? Rims[I].Price : Lamps[I].Price; }
+bool FRallySim::Owns(int32 Shelf, int32 I) const { return Price(Shelf, I) == 0 || ((Shelf == 0 ? Cfg.OwnPaints : Shelf == 1 ? Cfg.OwnWheels : Cfg.OwnLamps) >> I & 1); }
+int32 FRallySim::Worn(int32 Shelf) const { return Shelf == 0 ? Cfg.Livery : Shelf == 1 ? Cfg.Wheels : Cfg.Lamps; }
+TArray<int32> FRallySim::OwnedPaints() const { TArray<int32> L; for (int32 I = 0; I < Paints; I++) if (Owns(0, I)) L.Add(I); return L; }
+bool FRallySim::Cheapest(int32& Shelf, int32& I) const
+{
+	int32 Best = MAX_int32; for (int32 S = 0; S < Shelves; S++) for (int32 J = 0; J < ShelfSize(S); J++) if (!Owns(S, J) && Price(S, J) < Best) { Best = Price(S, J); Shelf = S; I = J; } return Best < MAX_int32;
+}
+void FRallySim::OpenShop(bool bOpen) { bShop = bOpen; bSure = false; for (int32& T : Try) T = -1; Note.Reset(); Row = bOpen ? 0 : 5; }
+void FRallySim::Browse(int32 Shelf, int32 I)
+{
+	bSure = false; Note.Reset(); if (!Owns(Shelf, I)) { Try[Shelf] = I; return; }
+	Try[Shelf] = -1; (Shelf == 0 ? Cfg.Livery : Shelf == 1 ? Cfg.Wheels : Cfg.Lamps) = I; Save();
+}
+/// Asks once more before it takes any credits.
+void FRallySim::Buy(int32 Shelf)
+{
+	const int32 I = Shown(Shelf), Cost = Price(Shelf, I); if (Owns(Shelf, I)) { bSure = false; Note = FString::Printf(TEXT("%s is yours and on the car."), ItemName(Shelf, I)); return; }
+	if (Cfg.Credits < Cost) { bSure = false; Note = FString::Printf(TEXT("%s costs %s credits. You need %s more."), ItemName(Shelf, I), *FString::FormatAsNumber(Cost), *FString::FormatAsNumber(Cost - Cfg.Credits)); return; }
+	if (!bSure) { bSure = true; Note = FString::Printf(TEXT("Buy %s for %s credits? Press Enter or click it again."), ItemName(Shelf, I), *FString::FormatAsNumber(Cost)); return; }
+	Cfg.Credits = Cfg.Credits - Cost; auto& Own = Shelf == 0 ? Cfg.OwnPaints : Shelf == 1 ? Cfg.OwnWheels : Cfg.OwnLamps; Own = Own | 1 << I; Browse(Shelf, I); Note = FString::Printf(TEXT("%s is yours now."), ItemName(Shelf, I));
+}
+FString FRallySim::ShopHelp() const
+{
+	if (!Note.IsEmpty()) return Note; if (Row >= Shelves) return TEXT("Looks only: nothing here changes how a car drives."); const int32 I = Shown(Row); if (Owns(Row, I)) return TEXT("Yours. Left and Right show the others on the car.");
+	const int32 Cost = Price(Row, I); return Cfg.Credits < Cost ? FString::Printf(TEXT("%s credits. You need %s more: finish stages to earn them."), *FString::FormatAsNumber(Cost), *FString::FormatAsNumber(Cost - Cfg.Credits)) : FString::Printf(TEXT("%s credits. Enter buys it."), *FString::FormatAsNumber(Cost));
+}
+void FRallySim::KeepIn(const FString& File)
+{
+	if (!Testing) return; const int32 Port = Cfg.TelemetryPort; const std::wstring P(*File); Cfg.ReadOnly = false; Cfg.Load(P); Cfg.UseForTest(Port); bKeepTest = true;
 }
 
 // ---- the controls page
@@ -365,6 +421,7 @@ void FRallySim::Turn(int32 Dir)
 		else if (R[Row].Act >= 0) { const FAction& Q = Actions()[R[Row].Act]; Col = !Q.Key.IsValid() ? 1 : !Q.Wheel ? 0 : Dir > 0 ? 1 : 0; } else Adjust(Row, Dir); return;
 	}
 	if (Mode != ERallyMode::Menu) return; auto Step = [Dir](int32 V, int32 N) { return ((V + Dir) % N + N) % N; }; const double Soon = FPlatformTime::Seconds() + .45;
+	if (bGarage && !bShop && Row >= 5) { Row = Row == 5 ? 6 : 5; return; }      // side by side
 	if (bGarage) { const TArray<FRow> R = Rows(); if (R.IsValidIndex(Row) && R[Row].Options.Num()) Pick(Row, Step(R[Row].Now, R[Row].Options.Num())); return; }
 	switch (Row)
 	{
@@ -392,6 +449,11 @@ void FRallySim::Poll()
 			if (Note.IsEmpty()) Note = TEXT("Done.");
 		}
 		bSetupWas = bSetup;
+	}
+	if (bUnpaid.exchange(false))
+	{
+		rally::Prize P; { FScopeLock L(&Gate); P = Won; } if (P.Total > 0) { Cfg.Credits = (int32)FMath::Min((int64)Cfg.Credits + P.Total, (int64)9999999); Cfg.StagesDone = Cfg.StagesDone + 1; Save(); Say(FString::Printf(TEXT("Finish!  +%d credits"), P.Total)); }
+		UE_LOG(LogRallySim, Display, TEXT("Finished: %.1f points at %d controls, medal %d, %d + %d + %d + %d = %d credits, reason %d; now %d"), P.Points, P.Controls, P.Medal, P.Finish, P.OnTime, P.Bonus, P.Extra, P.Total, (int32)P.Why, (int32)Cfg.Credits);
 	}
 	if (LoadAt > 0 && FPlatformTime::Seconds() > LoadAt) { LoadAt = 0; Load(NextMap, NextSeed); } }
 
@@ -432,9 +494,10 @@ bool FRallySim::Key(const FKey& K)
 	}
 	if (Mode != ERallyMode::Run)
 	{
-		if (K == EKeys::Down && OnHowTo()) Row = 0; const int32 N = Rows().Num(); if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; return true; }
+		if (K == EKeys::Down && OnHowTo()) Row = 0; const int32 N = Rows().Num(); if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; if (bShop) { bSure = false; Note.Reset(); } return true; }
 		if (K == EKeys::Left || K == EKeys::Right) { Turn(K == EKeys::Left ? -1 : 1); return true; } if (K == EKeys::Enter) { Press(); return true; }
 	}
+	if (bShop && Mode == ERallyMode::Menu && K == EKeys::Escape) { OpenShop(false); return true; }
 	if (bGarage && Mode == ERallyMode::Menu && K == EKeys::Escape) { bGarage = false; Row = 1; return true; }
 	if (K == EKeys::Escape) { Act("pause"); return true; }
 	if (K == EKeys::Enter) { if (Mode == ERallyMode::Run && Finished) { Mode = ERallyMode::Menu; Load(Map); } else Mode = ERallyMode::Run; return true; }

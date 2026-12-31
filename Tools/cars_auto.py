@@ -93,7 +93,7 @@ if(body){
  b+=F.vn3(p*210)*.0042*NEAR(.005)+(fl-.5)*.10*spark; b+=F.vn3(p*38)*.0016;
  coat=lerp(1,.72,film);
 }
-else if(id==11){ me=0; ro=.2; em=VC.rgb*1.0; }
+else if(id==11){ bool front=U0.x<.35&&p.z<.3&&!(U1.y>.5&&U1.y<1.5); me=0; ro=.2; em=VC.rgb*(front?LampCol:float3(1,1,1)); if(front) al*=saturate(LampCol); } // the style shop's headlights; the glow of the instruments stays
 else if(id==12){ ro=.22; me=0; em=float3(1,.022,.010)*(.05+Brake*2.4); coat=.8; }
 else if(id==13){ ro=.22; me=0; coat=.8; }
 else if(id==4){ // instruments; the measures are those in cars/auto/interior.py (CX, CY, DIAL, DX), U0.x evens out the stretched cabin
@@ -123,7 +123,10 @@ else if(id==5||id==23){ // rubber
  b+=F.vn3(p*800)*.06*NEAR(.0016); }
 else if(id==6||id==28){ float2 w=p.xy*(id==28?900:560)+p.z*float2(310,520); float th=sin(w.x)*sin(w.y); float n=NEAR(.007); al*=1+.18*th*n; al*=.85+.3*F.vn(p.xz*70+p.y*40); ro=.95; b+=F.vn3(p*420)*.04*n; }
 else if(id==24){ float3 g=F.vn3(p*520)+.5*F.vn3(p*1100); float n=NEAR(.0022); b+=g*.09*n; ro=saturate(ro+.10*g.x*n); al*=1+.25*g.y*n; }
-else if(id==25){ float3 g=F.vn3(p*float3(30,160,160)); ro=saturate(ro+.05*g.x); al*=1+.06*g.y; }
+else if(id==21){ if(p.z<.3) al*=saturate(LampCol); } // the solid glass of the fog lamps
+else if(id==25&&me>.99&&ro<.08&&U1.y>19.5&&p.z<.3){ al*=saturate(LampCol); float3 g=F.vn3(p*float3(30,160,160)); ro=saturate(ro+.05*g.x); al*=1+.06*g.y; } // the bright bowls behind the headlight glass
+else if(id==25){ if(RimFin.x>.5&&abs(U0.x-.27)<.004&&U0.y>.99){ al=RimCol; me=RimFin.y; ro=RimFin.z; coat=1-RimFin.y; } // only the wheels have this roughness (wheels.py, rim_multi)
+ float3 g=F.vn3(p*float3(30,160,160)); ro=saturate(ro+.05*g.x); al*=1+.06*g.y; }
 else if(id==26){ float2 c=(abs(q.z)>.6?p.xy:abs(q.x)>.6?p.zy:p.xz)*250; float2 i=floor(c); float tw=step(.5,frac((i.x+i.y)*.25)); float n=NEAR(.004); al=lerp(.020,lerp(.010,.045,tw),n); ro=lerp(.35,lerp(.28,.42,tw),n); coat=1; }
 else if(id==27){ float rr=length(p.yz); ro=saturate(ro+.10*F.vn(float2(rr*1700,1))*NEAR(.001)); al*=.85+.25*F.vn(float2(rr*420,3)); float rust=F.ss(.092,.080,rr); al=lerp(al,float3(.11,.055,.03),rust*.6); me*=1-rust*.6; ro=lerp(ro,.8,rust); }
 """ + DIRT_BODY + r"""if(In>0&&(inside||id==6||id==4)) em+=min(al,.16)*In*(.35+.65*VA)*(.75+.25*q.y);
@@ -171,8 +174,8 @@ def body():
     ins.append(("Liv", liv, ""))
     for i, (pin, n, v) in enumerate((("Brake", "Brake", 0), ("Glow", "Glow", 6000), ("Revs", "Revs", 0), ("Pat", "Pattern", 0), ("Metal", "Metal", .35), ("In", "Inside", 0), ("Speed", "Speed", 0), ("Gear", "Gear", 0), ("Tach", "Tach", 0), ("RedAt", "RedAt", 7))):
         ins.append((pin, scalar(m, 760 + 60 * i, n, v), ""))
-    for i, (n, v) in enumerate((("ColA", (.008, .045, .24, 1)), ("ColB", (.70, .71, .72, 1)), ("ColC", (.80, .19, .015, 1)))):
-        ins.append((n, node(m, unreal.MaterialExpressionVectorParameter, -1500, 1300 + i * 200, parameter_name=n, default_value=unreal.LinearColor(*v)), ""))
+    for i, (n, v) in enumerate((("ColA", (.008, .045, .24, 1)), ("ColB", (.70, .71, .72, 1)), ("ColC", (.80, .19, .015, 1)), ("RimCol", (.5, .5, .5, 1)), ("RimFin", (0, 1, .27, 0)), ("LampCol", (1, 1, 1, 1)))):
+        ins.append((n, node(m, unreal.MaterialExpressionVectorParameter, -1500 if i < 3 else -2100, 1300 + i * 200, parameter_name=n, default_value=unreal.LinearColor(*v)), ""))
     lo = node(m, unreal.MaterialExpressionVectorParameter, -1500, 1900, parameter_name="LampsOut", default_value=unreal.LinearColor(0, 0, 0, 0))
     ins += [("LO", lo, ""), ("LOA", lo, "A")] + dirt_pins(m)
     ins += [("Part", node(m, unreal.MaterialExpressionScalarParameter, -1800, 2600, parameter_name="DirtPart", default_value=0.0, use_custom_primitive_data=True, primitive_data_index=1), "")]

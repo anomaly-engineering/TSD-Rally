@@ -1,7 +1,7 @@
 # TSD Rally: Time-Speed-Distance
 
 A rally game made with Unreal Engine 5.9: keep to the target average speed over generated stages.
-Five types of car with three bodies each, damage, rain and wet roads, spectators, telemetry over UDP for haptics.
+Five types of car with three bodies each, damage, rain and wet roads, spectators, telemetry over UDP for haptics. Finished stages earn credits for paints, wheels and headlight colours, which change nothing about how a car drives.
 
 New to this kind of rally? Watch `Content/Rally/Film/TSD Rally - How to play.mp4`.
 

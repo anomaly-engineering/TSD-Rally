@@ -44,7 +44,7 @@ public:
 	void Follow(const FRallyView& V, const FRallySim& Sim, const ARallyWorld& World, float Dt);
 	/// Loads the meshes of one of the cars.
 	void Dress(int32 Kind, int32 Style);
-	void Wear(int32 Livery);
+	void Wear(int32 Livery, int32 Rims, int32 Lamps);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shell;      // everything fixed to the body
@@ -55,7 +55,7 @@ public:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Arms;       // suspension arms, only seen on the buggy
 	UPROPERTY() TObjectPtr<UCameraComponent> Eye;
 	UPROPERTY() TObjectPtr<URallySound> Sound;
-	int32 Kind = -1, Style = -1, Livery = -1;
+	int32 Kind = -1, Style = -1, Livery = -1, RimsOn = -1, LampsOn = -1;
 	float WheelX() const;
 	float Wet = 0;                                   // what the dirt on the car is like: 0 dry dust, 1 wet mud
 	float Pose = 0;                                  // close-up angle in degrees for the picture tool, 0 for none
