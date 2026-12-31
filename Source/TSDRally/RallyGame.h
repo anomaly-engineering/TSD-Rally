@@ -120,7 +120,7 @@ public:
 	bool Posing() const { return ShotNo >= 0; }
 private:
 	void Shots(float Dt);
-	int32 Layout = -1; TArray<double> ShotAt; TArray<FString> ShotCar; int32 ShotNo = -1; float ShotWait = 0; FString ShotName; bool bWinter = false, bRain = false;
+	int32 Layout = -1; TArray<double> ShotAt; TArray<FString> ShotCar; int32 ShotNo = -1; float ShotWait = 0; FString ShotName; bool bWinter = false, bRain = false; rally::Land Country = rally::Land::Forest;
 	UPROPERTY() TObjectPtr<AActor> Sun;
 	UPROPERTY() TObjectPtr<AActor> Air;
 };

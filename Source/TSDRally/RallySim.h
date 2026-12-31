@@ -130,7 +130,7 @@ private:
 	double RunTime = 0, LapTime = 0; bool Finished = false; float AutoSteer = 0, Stuck = 0;
 	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
 	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false; bool bVoiceTold = false;
-	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Rally];
+	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Maps];
 	std::atomic<float> FfbRaw{ 0 }, FfbImpact{ 0 }, SteerNow{ 0 };
 	std::thread Thread; std::atomic<bool> Quit{ false }, TelOn{ true }; bool Testing = false; int32 Seeds = 0;
 };

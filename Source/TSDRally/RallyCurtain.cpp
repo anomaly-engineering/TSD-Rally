@@ -17,11 +17,11 @@
 #include "UObject/StrongObjectPtr.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRallyCurtain, Log, All);
-enum { PicGravel, PicTarmac, PicSnow, PicMixed, PicStart, PicRain };
+enum { PicGravel, PicTarmac, PicSnow, PicMixed, PicStart, PicRain, PicDesert, PicMountain };
 
 void URallyCurtain::Open(ARallyGame& Game, bool bInOff)
 {
-	bOff = bInOff; if (bOff) return; for (const TCHAR* N : { TEXT("Gravel"), TEXT("Tarmac"), TEXT("Snow"), TEXT("Mixed"), TEXT("Start"), TEXT("Rain") }) Pictures.Add(LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Rally/Screens/%s.%s"), N, N)));
+	bOff = bInOff; if (bOff) return; for (const TCHAR* N : { TEXT("Gravel"), TEXT("Tarmac"), TEXT("Snow"), TEXT("Mixed"), TEXT("Start"), TEXT("Rain"), TEXT("Desert"), TEXT("Mountain") }) Pictures.Add(LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Rally/Screens/%s.%s"), N, N)));
 	Turn = FMath::RandRange(0, 99);
 }
 
@@ -30,10 +30,10 @@ bool URallyCurtain::Ready(ARallyGame& Game)
 	if (bOff) return true; const FRallySim& Sim = *Game.Sim;
 	if (State != EState::Up)
 	{
-		const int32 Map = Sim.Map; const bool bWet = Sim.Stage->Wet; Picture = bBoot || Map == 4 ? PicStart : bWet ? PicRain : Map; State = EState::Up; Drawn = 0; bFull = bBoot || Sim.Mode == ERallyMode::Run; Since = FPlatformTime::Seconds();
+		const int32 Map = Sim.Map; const bool bWet = Sim.Stage->Wet; Picture = bBoot || Map == rally::Stage::Lab ? PicStart : bWet && Map != rally::Stage::Desert ? PicRain : Map == rally::Stage::Desert ? PicDesert : Map == rally::Stage::Mountain ? PicMountain : Map; State = EState::Up; Drawn = 0; bFull = bBoot || Sim.Mode == ERallyMode::Run; Since = FPlatformTime::Seconds();
 		TArray<FString> L{ TEXT("Early costs as much as late: one point for every second."), TEXT("Hidden controls can be anywhere. Stay on time all the way, not just at the finish."), TEXT("Less than a quarter of a second early or late counts as spot on."), TEXT("The target speed changes along the stage. The clock shows the new one right away."),
 			TEXT("Credits buy paint, wheels and headlights in the garage's style shop."), TEXT("Faster average speeds pay more credits.") };
-		if (const FString K = Sim.KeyName("reset"); K != TEXT("-")) L.Add(FString::Printf(TEXT("Stuck off the road? %s puts the car back on it."), *K)); if (bWet) L = { TEXT("Wet roads are slippery, so the target speeds are lower. Brake early.") }; if (Map == 4) L = { TEXT("Nothing is timed here. Feel every surface and bump at your own pace.") };
+		if (const FString K = Sim.KeyName("reset"); K != TEXT("-")) L.Add(FString::Printf(TEXT("Stuck off the road? %s puts the car back on it."), *K)); if (bWet) L = { TEXT("Wet roads are slippery, so the target speeds are lower. Brake early.") }; if (Map == rally::Stage::Desert) L.Add(TEXT("Blown sand drags at the wheels. Go in straight and keep your foot down.")); if (Map == rally::Stage::Mountain) L.Add(TEXT("Falcon Pass starts on tarmac and turns to gravel on the way up. Less grip, longer braking.")); if (Map == rally::Stage::Lab) L = { TEXT("Nothing is timed here. Feel every surface and bump at your own pace.") };
 		Tip = L[Turn++ % L.Num()];
 	}
 	return Drawn >= 2 || FPlatformTime::Seconds() - Since > 1;      // a window that is not being drawn must not hold up the game

@@ -244,7 +244,7 @@ def bring(name):
         s = unreal.load_asset(f"{folder}/{part}")
         see = part in ("Glass", "Lens")
         n = s.get_editor_property("nanite_settings")
-        n.enabled, n.position_precision = not see, 7
+        n.enabled, n.position_precision = False, 7  # with Nanite the edges of a moving car stay stair-stepped (TSR)
         n.fallback_target, n.fallback_percent_triangles = unreal.NaniteFallbackTarget.PERCENT_TRIANGLES, .12  # what reflections see
         s.set_editor_property("nanite_settings", n)
         s.set_material(0, unreal.load_asset(OUT + "/M_AutoGlass") if see else mi)

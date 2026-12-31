@@ -2,7 +2,7 @@
 $cfg = [IO.Path]::GetFullPath("$PSScriptRoot\..\Config")
 $utf = [Text.UTF8Encoding]::new($false)
 function Get-Mesh($folder, $name) { "/Game/Scan/Models/$folder/$folder/StaticMeshes/$name.$name" }
-function Get-Line($list, $folder, $name, $size, $weight, $sink, $snow) { "+$list=(Mesh=`"$(Get-Mesh $folder $name)`",Size=$size,Weight=$weight,Sink=$sink,bSnow=$($snow ? 'True' : 'False'))" }
+function Get-Line($list, $folder, $name, $size, $weight, $sink, $snow) { "+$list=(Mesh=`"$(Get-Mesh $folder $name)`",Size=$size,Weight=$weight,Sink=$sink,bSnow=$($snow ? 'True' : 'False')$(if ("$folder" -eq 'tree_stump_01') { ',In=1' }))" }
 $out = [Collections.Generic.List[string]]::new()
 $out.Add('[/Script/TSDRally.RallyWorld]')
 $out.Add('RoadMaterial=/Game/Rally/Materials/M_Ground.M_Ground')
@@ -26,10 +26,21 @@ foreach ($k in 'a', 'b', 'c') { $out.Add((Get-Line 'Under' 'dry_branches_medium_
 $out.Add((Get-Line 'Grass' 'grass_medium_01' 'grass_medium_01_tall_a_LOD0' 0.55 0.5 0.02 $true))
 foreach ($k in 'a', 'c', 'e') { $out.Add((Get-Line 'Grass' 'grass_medium_02' "grass_medium_02_$k" 0.30 1.6 0.02 $false)) }
 $out.Add((Get-Line 'Grass' 'dandelion_01' 'dandelion_01_a_LOD0' 0 0.10 0.01 $false))
+# The desert has plants and colours of its own. In=2: only there. Tint and how much of the scan's own colour stays: the same scans, bleached by the sun.
+function Get-Dry($list, $mesh, $size, $weight, $sink, $tint) { "+$list=(Mesh=`"$mesh`",Size=$size,Weight=$weight,Sink=$sink,In=2$(if ($tint) { ",Tint=(R=$($tint[0]),G=$($tint[1]),B=$($tint[2]),A=$($tint[3]))" }))" }
+foreach ($k in @('A', 1), @('B', 1.4), @('C', 0.7), @('D', 1.1)) { $out.Add((Get-Dry 'Trees' "/Game/Rally/Desert/Saguaro$($k[0]).Saguaro$($k[0])" 0 $k[1] 0.05)) }
+foreach ($k in @('PearA', 1.2), @('PearB', 1), @('Barrel', 0.8), @('Agave', 1)) { $out.Add((Get-Dry 'Saplings' "/Game/Rally/Desert/$($k[0]).$($k[0])" 0 $k[1] 0.02)) }
+foreach ($k in 'a', 'b', 'c', 'd') { $out.Add((Get-Dry 'Under' (Get-Mesh 'shrub_02' "shrub_02_$k") 0 0.9 0.02 @(1.75, 1.5, 1.0, 0.35))) }
+$out.Add((Get-Dry 'Under' (Get-Mesh 'shrub_04' 'shrub_04') 0 1.7 0.02 @(1.55, 1.45, 0.85, 0.45)))
+foreach ($k in 'a', 'b', 'c') { $out.Add((Get-Dry 'Under' (Get-Mesh 'dry_branches_medium_01' "dry_branches_medium_01_$k") 0 0.5 0 @(1.9, 1.55, 1.15, 0.5))); $out.Add((Get-Dry 'Grass' (Get-Mesh 'grass_medium_01' "grass_medium_01_mid_${k}_LOD0") 0.42 1.4 0.02 @(3.4, 2.5, 1.25, 0.12))) }
+$out.Add((Get-Dry 'Grass' (Get-Mesh 'grass_medium_01' 'grass_medium_01_tall_a_LOD0') 0.6 1.2 0.02 @(3.4, 2.5, 1.25, 0.12)))
+$out.Add((Get-Dry 'Rocks' (Get-Mesh 'boulder_01' 'boulder_01') 1.3 1 0.25 @(3.0, 1.55, 0.92, 0.10))); $out.Add((Get-Dry 'Rocks' (Get-Mesh 'rock_07' 'rock_07') 0.8 1.4 0.15 @(3.0, 1.6, 0.98, 0.10)))
+foreach ($k in '01', '02', '03', '04', '05', '06') { $out.Add((Get-Dry 'Stones' (Get-Mesh 'rock_moss_set_01' "rock_moss_set_01_rock$k") 0.16 1 0.03 @(4.2, 2.6, 1.6, 0.10))) }
 $out.Add('')
 $out.Add('[/Script/UnrealEd.ProjectPackagingSettings]')
 $out.Add('+DirectoriesToAlwaysStageAsNonUFS=(Path="Rally/Fonts")
 +DirectoriesToAlwaysStageAsNonUFS=(Path="Rally/Voice")
++DirectoriesToAlwaysStageAsNonUFS=(Path="Rally/Film")
 +DirectoriesToAlwaysCook=(Path="/Game/Rally")
 +DirectoriesToAlwaysCook=(Path="/Engine/EngineSky/VolumetricClouds")
 +DirectoriesToAlwaysCook=(Path="/Engine/BasicShapes")')

@@ -19,6 +19,8 @@ struct FRallyPlant
 	UPROPERTY(config) float Size = 0;                // height in metres that a scale of 1 should have; 0 keeps the scan's own size
 	UPROPERTY(config) float Weight = 1;              // how common it is within its group
 	UPROPERTY(config) float Sink = 0;                // metres it stands in the ground
+	UPROPERTY(config) int32 In = 5;                  // where it grows, added up: 1 forest, 2 desert, 4 mountain
+	UPROPERTY(config) FLinearColor Tint = FLinearColor(0, 0, 0, 0);      // another colour than the scan has; alpha is how much of the scan's own colour stays
 	UPROPERTY(config) bool bSnow = false;            // still fits when the ground is white
 };
 
@@ -50,7 +52,7 @@ public:
 	UPROPERTY(config) float GrassDensity = 5;        // tufts per square metre
 
 private:
-	struct FKind { UStaticMesh* Mesh = nullptr; float Scale = 1, Sink = 0, Weight = 1; bool bSnow = false; FVector Mid = FVector::ZeroVector; TArray<FTransform> At; TArray<float> White; };
+	struct FKind { UStaticMesh* Mesh = nullptr; float Scale = 1, Sink = 0, Weight = 1; bool bSnow = false; FLinearColor Tint = FLinearColor(0, 0, 0, 0); FVector Mid = FVector::ZeroVector; TArray<FTransform> At; TArray<float> White; };
 	using FGroup = TArray<FKind>;
 
 	std::shared_ptr<const rally::Stage> St;
@@ -72,5 +74,7 @@ private:
 	void Place(FGroup& G, float CullMetres, bool Shadows);
 	void AddMesh(const TArray<FMeshData>& Lods, UMaterialInterface* Mat, const FVector& At, bool Shadows);
 	void PlantBed(FBed& Bed);
+	/// Gives a component the colours its kind has in this country.
+	void Colour(UStaticMeshComponent* C, const FKind& K);
 	double Sunk(double X, double Z) const;
 };

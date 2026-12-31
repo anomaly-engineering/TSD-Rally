@@ -8,7 +8,8 @@ void FRallyDirt::Gather(const FRallyView& V, const FRallySim& Sim, float Wet, fl
 {
 	// For checking pictures: a fixed amount, of whatever the stage is made of here.
 	static bool bRead = false; if (!bRead) { bRead = true; int32 P; if (FParse::Value(FCommandLine::Get(), TEXT("RallyTest="), P)) FParse::Value(FCommandLine::Get(), TEXT("RallyDirt="), Fixed); }
-	const FLinearColor Soil(FMath::Lerp(.175f, .062f, Wet), FMath::Lerp(.126f, .042f, Wet), FMath::Lerp(.080f, .026f, Wet)), White(.66f, .70f, .76f);
+	const bool bSand = Sim.Stage && Sim.Stage->Country == rally::Land::Desert;
+	const FLinearColor Soil = bSand ? FMath::Lerp(FLinearColor(.36f, .225f, .125f), FLinearColor(.13f, .070f, .036f), Wet) : FLinearColor(FMath::Lerp(.175f, .062f, Wet), FMath::Lerp(.126f, .042f, Wet), FMath::Lerp(.080f, .026f, Wet)); const FLinearColor White(.66f, .70f, .76f);
 	if (Fixed >= 0) { const float Snowy = Sim.Stage ? (float)Sim.Stage->Trend(rally::Surf::Snow, V.S) : 0; const bool bTar = V.Wheels[2].On == rally::Surf::Tarmac; Earth = Fixed * (1 - Snowy); Slush = Fixed * Snowy; Tread = FMath::Lerp(Soil, White, Snowy); Tread.A = bTar ? .05f : FMath::Min(1.f, Fixed * 3); return; }
 	if (V.S < rally::Stage::GridS + 17) { Earth = Slush = Tread.A = 0; return; }     // every start is a clean car
 	if (Sim.Mode != ERallyMode::Run || Dt <= 0) return;

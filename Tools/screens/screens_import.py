@@ -2,7 +2,7 @@
 import os
 import unreal
 here = os.path.join(unreal.SystemLibrary.get_project_directory(), 'Saved', 'Screens', 'ready')
-for n in ('Gravel', 'Tarmac', 'Snow', 'Mixed', 'Start', 'Rain'):
+for n in ('Gravel', 'Tarmac', 'Snow', 'Mixed', 'Start', 'Rain', 'Desert', 'Mountain'):
     t = unreal.AssetImportTask(); t.filename = os.path.join(here, n + '.jpg'); t.destination_path = '/Game/Rally/Screens'; t.destination_name = n; t.automated = t.replace_existing = True; t.save = False
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t]); a = unreal.load_asset('/Game/Rally/Screens/' + n)
     a.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7); a.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)

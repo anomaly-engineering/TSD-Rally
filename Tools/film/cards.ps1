@@ -1,11 +1,11 @@
-# Draws everything that lies over the pictures: the captions, the words and frames of film.json, the title and the end card. One clear 1920 by 1080 picture each.
+# Draws everything that lies over the pictures: the captions, the words and frames of film.json, the title and the end card. One clear picture each, laid out on 1920 by 1080 and drawn at the film's own size.
 param([string]$work)
 Add-Type -AssemblyName System.Drawing
 $film = Get-Content "$PSScriptRoot\film.json" -Raw -Encoding utf8 | ConvertFrom-Json; $said = @(Get-Content "$work\voice.json" -Raw -Encoding utf8 | ConvertFrom-Json); $out = "$work\over"; $null = New-Item -ItemType Directory -Force $out; Remove-Item "$out\*.png" -ErrorAction SilentlyContinue
 $sets = @{}; foreach ($n in 'Medium', 'SemiBold', 'BoldItalic') { $c = [Drawing.Text.PrivateFontCollection]::new(); $c.AddFontFile([IO.Path]::GetFullPath("$PSScriptRoot\..\..\Content\Rally\Fonts\BarlowCondensed-$n.ttf")); $sets[$n] = $c }
 function Get-Color([string]$h, [int]$a = 255) { [Drawing.Color]::FromArgb($a, [Drawing.ColorTranslator]::FromHtml($h)) }
 $navy, $amber, $white = '#131c2e', '#f39a1b', '#e9e8e3'; $lean = .22
-function New-Over { $b = [Drawing.Bitmap]::new(1920, 1080, [Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'; $g.Clear([Drawing.Color]::Transparent); $b, $g }
+function New-Over { $b = [Drawing.Bitmap]::new($film.size[0], $film.size[1], [Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'; $g.Clear([Drawing.Color]::Transparent); $g.ScaleTransform($film.size[0] / 1920, $film.size[1] / 1080); $b, $g }
 function New-Words([string]$t, [string]$face, $size) { $fam = $sets[$face].Families[0]; $st = foreach ($q in 'Regular', 'Bold', 'Italic', 'Bold, Italic') { if ($fam.IsStyleAvailable([Drawing.FontStyle]$q)) { $q; break } }; if ($face -eq 'BoldItalic') { $st = 'Bold, Italic' }; $p = [Drawing.Drawing2D.GraphicsPath]::new(); $p.AddString($t, $fam, [int][Drawing.FontStyle]$st, [single]$size, [Drawing.PointF]::new(0, 0), [Drawing.StringFormat]::GenericTypographic); $p }
 function Get-Wide([string]$t, $face, $size) { $p = New-Words ($t -replace ' ', 'i') $face $size; $w = $p.GetBounds().Width; $p.Dispose(); $w }
 # The left end, the middle or the right end (align 0, .5, 1) at x; base is the line the letters stand on.

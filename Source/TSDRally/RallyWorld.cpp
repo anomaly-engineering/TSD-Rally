@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRally, Log, All);
@@ -50,7 +51,9 @@ void GridMesh(FMeshData& M, int32 W, int32 H, const TArray<FVector3f>& P, TFunct
 		Look(I, J, V);
 	}
 	// Unreal's front faces run clockwise seen from outside.
-	const FVector3f E1 = M.V[1].Position - M.V[0].Position, E2 = M.V[W].Position - M.V[0].Position; const bool Up = FVector3f::CrossProduct(E1, E2).Z < 0;
+	// Judged by the whole grid: its first cell may stand upright.
+	double Lie = 0; for (int32 J = 0; J < H - 1; J++) for (int32 I = 0; I < W - 1; I++) { const FVector3f& O = M.V[J * W + I].Position; Lie += FVector3f::CrossProduct(M.V[J * W + I + 1].Position - O, M.V[(J + 1) * W + I].Position - O).Z; }
+	const bool Up = Lie < 0;
 	for (int32 J = 0; J < H - 1; J++) for (int32 I = 0; I < W - 1; I++)
 	{
 		const uint32 A = J * W + I, B = A + 1, C = A + W, D = C + 1;
@@ -140,7 +143,8 @@ void ARallyWorld::BuildRoad(UMaterialInterface* Mat)
 				const double Snow = S0.Share(rally::Surf::Snow, S, D, 0.3), Tar = S0.Share(rally::Surf::Tarmac, S, D, 0.04);
 				double Loose = 0; for (int F : S0.Near(S)) { const rally::Feat& T = S0.Feats[F]; if (T.Kind == rally::FK::LooseGravel) Loose = FMath::Max(Loose, SmoothStep(T.S0, T.S0 + 3, S) * (1 - SmoothStep(T.S1 - 3, T.S1, S))); }
 				const double Track = (FMath::Abs(D - 0.35 * FMath::Sin(S / 37)) - 0.8) / 0.3, Off = SmoothStep(Hw - 0.35, Hw + 0.75, Ad + 0.35 * rally::Stage::Noise(S / 1.1, D / 0.9, 61));
-				V.Color = Pack(Snow, Tar * (1 - 0.75 * Loose), Off, FMath::Max(S0.IceAt(S, D) * Snow, (1 - Snow) * FMath::Exp(-Track * Track) * (1 - Off)));
+				const double White = S0.Country == rally::Land::Desert ? FMath::Max(S0.SandAt(S, D), Off * .35 + Off * .5 * rally::Stage::Noise(S / 14, D / 6, 88)) : S0.Country == rally::Land::Alpine && Off > .3 ? [&] { double X, Z; OnRoad(S0, S, D, X, Z); return S0.SnowOn(X, Z, S0.Y[(int)S]) * SmoothStep(.3, 1, Off) * SmoothStep(1, 6, Ad - Hw); }() : Snow;
+				V.Color = Pack(White, Tar * (1 - 0.75 * Loose), Off, FMath::Max(S0.IceAt(S, D) * Snow, (1 - Snow) * FMath::Exp(-Track * Track) * (1 - Off)));
 				V.UVs[0] = FVector2f(D, Real); V.UVs[1] = FVector2f(Hw, 0);     // across and along the road, and its half width: for ruts and painted lines
 			});
 		}
@@ -157,8 +161,12 @@ void ARallyWorld::BuildLand(UMaterialInterface* Mat)
 		int N; double Along, D, Over; S.Locate(X, Z, N, Along, D, Over);
 		const double Snow = S.Mixed() ? S.Share(rally::Surf::Snow, Along, FMath::Clamp(D, -30.0, 30.0), 0.35) : S.Road == rally::Surf::Snow ? 1 : 0;
 		const double Wood = 0.5 + 0.9 * rally::Stage::Noise(X / 45, Z / 45, 13);     // the same noise that spaces the trees
-		V.Color = Pack(Snow, 0, 1, Wood);
+		// In the desert red is blown sand.
+		const double White = S.Country == rally::Land::Desert ? .35 + .75 * rally::Stage::Noise(X / 38, Z / 38, 88) : S.Country == rally::Land::Alpine ? S.SnowOn(X, Z, S.BaseAt(X, Z)) : Snow;
+		V.Color = Pack(White, 0, 1, Wood);
 	};
+	// Hangs a wall below a row of vertices, seen from both sides; higher than any cliff.
+	auto Hem = [](FMeshData& M, int32 From, int32 By, int32 Many) { const uint32 B = M.V.Num(); for (int32 I = 0; I < Many; I++) { FStaticMeshBuildVertex V = M.V[From + I * By]; V.Position.Z -= 14000; M.V.Add(V); } for (int32 I = 0; I < Many - 1; I++) { const uint32 A = From + I * By, A1 = A + By, C = B + I, C1 = C + 1; for (uint32 Q : { A, A1, C, C, A1, C1, A, C, A1, C, C1, A1 }) M.I.Add(Q); } };
 	ParallelFor(Tiles.Num(), [&](int32 T)
 	{
 		const int32 I0 = T % CW * K, J0 = T / CW * K; const double X0 = S.GX + I0 * Cell, Z0 = S.GZ + J0 * Cell;
@@ -169,35 +177,58 @@ void ARallyWorld::BuildLand(UMaterialInterface* Mat)
 			for (int32 J = -1; J <= Div + 1; J++) for (int32 I = -1; I <= Div + 1; I++) { const double X = X0 + I * Step, Z = Z0 + J * Step; P[(J + 1) * (Div + 3) + I + 1] = FVector3f(ToUE(X, Sunk(X, Z) - L * 0.02, Z) - Tiles[T].At); }
 			FMeshData& M = Tiles[T].L.AddDefaulted_GetRef(); M.Screen = L == 0 ? 1.f : L == 1 ? .55f : .12f;
 			GridMesh(M, Div + 1, Div + 1, P, [&](int32 I, int32 J, FStaticMeshBuildVertex& V) { Tint(X0 + I * Step, Z0 + J * Step, V); });
+			// A skirt down from the rim: beside a tile of another fineness a steep slope would otherwise show a gap.
+			const int32 Wd = Div + 1; Hem(M, 0, 1, Wd); Hem(M, Div * Wd, 1, Wd); Hem(M, 0, Wd, Wd); Hem(M, Div, Wd, Wd);
 		}
 	});
 	for (FTile& T : Tiles) AddMesh(T.L, Mat, T.At, true);
 
 	// Beyond the drivable area: rolling country out to the horizon, joined to the edge of the grid.
-	const double X1 = S.GX + CW * K * Cell, Z1 = S.GZ + CH * K * Cell, Reach = 9000; const int32 Rings = 40, Side = 72; TArray<FVector3f> P; TArray<FVector2D> At;
-	const int32 W = Side * 4 + 1, H = Rings; P.SetNumUninitialized((W + 2) * (H + 2)); At.SetNumUninitialized(P.Num());
+	const double X1 = S.GX + CW * K * Cell, Z1 = S.GZ + CH * K * Cell, Reach = 9000; const bool bDesert = S.Country == rally::Land::Desert, bHigh = S.Country == rally::Land::Alpine; const int32 Rings = bDesert || bHigh ? 90 : 40; TArray<FVector3f> P; TArray<FVector2D> At;
+	// Cliffs may cross the edge: there it follows every other cell of the grid, so that both show the same shape.
+	const int32 Short = bDesert || bHigh ? CW * K / 2 : 72, Long = bDesert || bHigh ? CH * K / 2 : 72, Round = (Short + Long) * 2, W = Round + 1, H = Rings; P.SetNumUninitialized((W + 2) * (H + 2)); At.SetNumUninitialized(P.Num());
+	auto Rim = [&](int32 I, double& X, double& Z)
+	{
+		int32 A = (I + Round) % Round, Of = 0; while (A >= (Of % 2 ? Long : Short)) A -= Of++ % 2 ? Long : Short; const double T = (double)A / (Of % 2 ? Long : Short);
+		switch (Of) { case 0: X = FMath::Lerp(S.GX, X1, T); Z = S.GZ; break; case 1: X = X1; Z = FMath::Lerp(S.GZ, Z1, T); break; case 2: X = FMath::Lerp(X1, S.GX, T); Z = Z1; break; default: X = S.GX; Z = FMath::Lerp(Z1, S.GZ, T); }
+	};
+	// The land along the edge, without the desert's cliffs, which go on by themselves; and the same smoothed, which it turns into further out. Otherwise every bump would be drawn out into a long ridge.
+	TArray<double> Sharp, Soft; Sharp.SetNum(Round); Soft.SetNum(Round); const int32 Blur = bDesert || bHigh ? 60 : 0;
+	for (int32 I = 0; I < Round; I++) { double X, Z; Rim(I, X, Z); Sharp[I] = bDesert || bHigh ? S.BaseAt(X, Z) - (bDesert ? rally::Stage::Mesa(X, Z) : 0) : S.Base[(size_t)rally::Clampi((int)((Z - S.GZ) / Cell), 0, S.GH - 1) * S.GW + rally::Clampi((int)((X - S.GX) / Cell), 0, S.GW - 1)]; }
+	double Sum = 0; for (int32 I = -Blur; I <= Blur; I++) Sum += Sharp[(I + Round) % Round];
+	for (int32 I = 0; I < Round; I++) { Soft[I] = Sum / (2 * Blur + 1); Sum += Sharp[(I + Blur + 1) % Round] - Sharp[(I - Blur + Round) % Round]; }
 	for (int32 J = -1; J <= H; J++) for (int32 I = -1; I <= W; I++)
 	{
-		const int32 A = (I + Side * 4) % (Side * 4); const double T = (double)(A % Side) / Side; double X, Z;
-		switch (A / Side) { case 0: X = FMath::Lerp(S.GX, X1, T); Z = S.GZ; break; case 1: X = X1; Z = FMath::Lerp(S.GZ, Z1, T); break; case 2: X = FMath::Lerp(X1, S.GX, T); Z = Z1; break; default: X = S.GX; Z = FMath::Lerp(Z1, S.GZ, T); }
-		const double Edge = S.Base[(size_t)rally::Clampi((int)((Z - S.GZ) / Cell), 0, S.GH - 1) * S.GW + rally::Clampi((int)((X - S.GX) / Cell), 0, S.GW - 1)];
+		double X, Z; Rim(I, X, Z);
 		const double Far = Reach * FMath::Pow(FMath::Max(J - 1, 0) / (double)(H - 2), 2.2); const FVector2D Mid((S.GX + X1) / 2, (S.GZ + Z1) / 2), Half((X1 - S.GX) / 2, (Z1 - S.GZ) / 2), Dir = FVector2D((X - Mid.X) / Half.X, (Z - Mid.Y) / Half.Y).GetSafeNormal();
+		const double Edge = FMath::Lerp(Sharp[(I + Round) % Round], Soft[(I + Round) % Round], SmoothStep(0, 260, Far));
 		X += Dir.X * Far; Z += Dir.Y * Far;
-		const double Hills = SmoothStep(0, 1500, Far) * (90 + 150 * rally::Stage::Noise(X / 1700, Z / 1700, 91) + 60 * rally::Stage::Noise(X / 600, Z / 600, 92)) + SmoothStep(2500, 8000, Far) * 260 * (1 + rally::Stage::Noise(X / 2600, Z / 2600, 93));
+		using rally::Stage; double Own = 0;
+		if (bDesert) Own = Stage::Mesa(X, Z) * (1 + SmoothStep(500, 5000, Far) * 1.3) + 12 * Stage::Noise(X / 500, Z / 500, 92) * SmoothStep(0, 400, Far) + SmoothStep(4500, 8500, Far) * 190 * (1 + Stage::Noise(X / 1500, Z / 1500, 93));
+		if (bHigh)
+		{
+			// Ridges: sharp where the noise changes sign, finer ones on the big ones.
+			auto Ridge = [&](double L, int N) { const double Q = 1 - FMath::Abs(Stage::Noise(X / L, Z / L, N)); return Q * Q; }; const double Big = Ridge(2300, 93), Some = Ridge(820, 94), Fine = Ridge(290, 95);
+			const double Up = S.Y[S.N - 1]; Own = SmoothStep(150, 2600, Far) * ((Up * .9 + 260) * Big + 420 * Big * Some + 260 * Some * Fine * Big + 90 * Ridge(110, 96) * Fine * Big - 190) + SmoothStep(4500, 8500, Far) * 300 - SmoothStep(150, 2600, Far) * (Edge - Up * .45) * .8;
+		}
+		const double Hills = bDesert || bHigh ? Own : SmoothStep(0, 1500, Far) * (90 + 150 * rally::Stage::Noise(X / 1700, Z / 1700, 91) + 60 * rally::Stage::Noise(X / 600, Z / 600, 92)) + SmoothStep(2500, 8000, Far) * 260 * (1 + rally::Stage::Noise(X / 2600, Z / 2600, 93));
 		const int32 Q = (J + 1) * (W + 2) + I + 1; At[Q] = FVector2D(X, Z); P[Q] = FVector3f(ToUE(X - Mid.X, Edge + Hills - (J <= 0 ? 3 : 0.4), Z - Mid.Y));
 	}
 	TArray<FMeshData> Back; Back.AddDefaulted(); const double White = S.Road == rally::Surf::Snow ? 1 : 0;
-	GridMesh(Back[0], W, H, P, [&](int32, int32, FStaticMeshBuildVertex& V) { V.Color = Pack(White, 0, 1, 1); });
+	GridMesh(Back[0], W, H, P, [&](int32 I, int32 J, FStaticMeshBuildVertex& V) { const int32 Q = (J + 1) * (W + 2) + I + 1; V.Color = Pack(bDesert ? .3 : bHigh ? S.SnowOn(At[Q].X, At[Q].Y, P[Q].Z / 100) : White, 0, 1, 1); });
+	Hem(Back[0], 0, 1, W);
 	AddMesh(Back, Mat, ToUE((S.GX + X1) / 2, 0, (S.GZ + Z1) / 2), false);
 }
 
 ARallyWorld::FGroup ARallyWorld::Load(const TArray<FRallyPlant>& From)
 {
 	FGroup G;
+	const int32 Here = St->Country == rally::Land::Desert ? 2 : St->Country == rally::Land::Alpine ? 4 : 1;
 	for (const FRallyPlant& P : From)
 	{
+		if (!(P.In & Here)) continue;
 		UStaticMesh* M = Cast<UStaticMesh>(P.Mesh.TryLoad()); if (!M) { UE_LOG(LogRally, Warning, TEXT("Missing scenery: %s"), *P.Mesh.ToString()); continue; }
-		FKind& K = G.AddDefaulted_GetRef(); K.Mesh = M; K.Weight = P.Weight; K.Sink = P.Sink; K.bSnow = P.bSnow;
+		FKind& K = G.AddDefaulted_GetRef(); K.Mesh = M; K.Weight = P.Weight; K.Sink = P.Sink; K.bSnow = P.bSnow; K.Tint = P.Tint;
 		const FBoxSphereBounds B = M->GetBounds(); K.Mid = FVector(B.Origin.X, B.Origin.Y, 0); const double Tall = B.Origin.Z + B.BoxExtent.Z; K.Scale = P.Size > 0 && Tall > 0 ? P.Size * 100 / Tall : 1;
 	}
 	return G;
@@ -212,6 +243,12 @@ ARallyWorld::FKind* ARallyWorld::Pick(FGroup& G, double R, bool White)
 
 void ARallyWorld::Stand(FKind& K, const FRotator& Turn, const FVector& Foot, const FVector& Size, float White)
 { K.At.Add(FTransform(Turn, Foot - Turn.RotateVector(K.Mid * Size), Size)); K.White.Add(White); }
+
+void ARallyWorld::Colour(UStaticMeshComponent* C, const FKind& K)
+{
+	if (K.Tint.R <= 0) return;
+	for (int32 I = 0; I < C->GetNumMaterials(); I++) if (UMaterialInstanceDynamic* M = C->CreateDynamicMaterialInstance(I)) { M->SetVectorParameterValue(TEXT("Tint"), FLinearColor(K.Tint.R, K.Tint.G, K.Tint.B, 1)); M->SetScalarParameterValue(TEXT("Saturation"), K.Tint.A); M->SetScalarParameterValue(TEXT("Autumn"), 0); }
+}
 
 void ARallyWorld::Fill(UInstancedStaticMeshComponent* C, const FKind& K)
 {
@@ -233,17 +270,18 @@ void ARallyWorld::Place(FGroup& G, float CullMetres, bool Shadows)
 		C->SetWorldPositionOffsetDisableDistance(12000);     // far plants stand still: the sway is smaller than a pixel there
 		// Trees are drawn as voxels a little way off, and the engine takes the whole lean of a voxel in the wind for movement within one frame: the crowns smear. So they stand still.
 		if (K.Mesh->GetPathName().Contains(TEXT("tree_"))) C->SetEvaluateWorldPositionOffset(false);
-		C->SetupAttachment(RootComponent); C->RegisterComponent(); Fill(C, K); Parts.Add(C);
+		Colour(C, K); C->SetupAttachment(RootComponent); C->RegisterComponent(); Fill(C, K); Parts.Add(C);
 	}
 }
 
 void ARallyWorld::BuildForest()
 {
 	const rally::Stage& S = *St; FGroup Tall = Load(Trees), Small = Load(Saplings), Big = Load(Rocks), Little = Load(Stones), Low = Load(Under); GrassKinds = Load(Grass);
-	FRandomStream R(S.Seed + 9); int32 Count = 0;
+	FRandomStream R(S.Seed + 9); int32 Count = 0; const bool bDesert = S.Country == rally::Land::Desert, bHigh = S.Country == rally::Land::Alpine;
 	auto White = [&](double X, double Z) { int N; double A, D, O; S.Locate(X, Z, N, A, D, O); return S.Trend(rally::Surf::Snow, A) > .15 + .7 * R.FRand(); };
 	auto Put = [&](FGroup& G, double X, double Z, double Scale, bool Tilt)
 	{
+		if (bHigh && (&G == &Tall || &G == &Small || &G == &Low)) { const double Y = Ground(X, Z); if (R.FRand() > (&G == &Low ? .12 : 0) + S.Growth(X, Z, Y)) return; }
 		const bool Snowy = White(X, Z); FKind* K = Pick(G, R.FRand(), Snowy); if (!K) return;
 		const FRotator Turn(Tilt ? R.FRandRange(-14.f, 14.f) : R.FRandRange(-1.5f, 1.5f), R.FRandRange(0.f, 360.f), Tilt ? R.FRandRange(-14.f, 14.f) : R.FRandRange(-1.5f, 1.5f));
 		const FVector Size(K->Scale * Scale * R.FRandRange(.94f, 1.06f), K->Scale * Scale * R.FRandRange(.94f, 1.06f), K->Scale * Scale); if (&G != &Tall && IsClear(X, Z)) return;      // people stand here
@@ -260,7 +298,7 @@ void ARallyWorld::BuildForest()
 	const double X1 = S.GX + (S.GW - 1) * S.Cell, Z1 = S.GZ + (S.GH - 1) * S.Cell;
 	for (double Z = S.GZ + 5; Z < Z1 - 8; Z += 7.5) for (double X = S.GX + 5; X < X1 - 8; X += 7.5)
 	{
-		const double Px = X + R.FRand() * 6.5, Pz = Z + R.FRand() * 6.5; if (R.FRand() > .55 + .8 * rally::Stage::Noise(Px / 90, Pz / 90, 81)) continue;
+		const double Px = X + R.FRand() * 6.5, Pz = Z + R.FRand() * 6.5; if (R.FRand() > (bDesert ? .05 + .06 * rally::Stage::Noise(Px / 90, Pz / 90, 81) : .55 + .8 * rally::Stage::Noise(Px / 90, Pz / 90, 81))) continue;
 		if (Away(Px, Pz) < 168) continue; Put(Tall, Px, Pz, .7 + .75 * R.FRand(), false);
 	}
 	// Along the road: young trees, undergrowth, rocks and loose stones.
@@ -272,20 +310,20 @@ void ARallyWorld::BuildForest()
 			const double Real = Away(X, Z); if (Real >= Near * .9 && !Trod(X, Z)) Do(X, Z, Real);
 		}
 	};
-	Beside(bWinter ? .5 : 1.1, 3.2, 34, 1.3, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 16, Z / 16, 82) > -.1) Put(Small, X, Z, .45 + .9 * R.FRand() * R.FRand(), false); });
-	Beside(bWinter ? .6 : 5.0, 1.7, 40, 1.2, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 7, Z / 7, 83) > -.15) Put(Low, X, Z, .6 + .7 * R.FRand(), false); });
-	Beside(.12, 3.5, 60, 1.2, [&](double X, double Z, double) { Put(Big, X, Z, .35 + 1.1 * R.FRand() * R.FRand(), true); });
+	Beside(bWinter ? .5 : bDesert ? .22 : 1.1, 3.2, bDesert ? 60 : 34, 1.3, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 16, Z / 16, 82) > -.1) Put(Small, X, Z, .45 + .9 * R.FRand() * R.FRand(), false); });
+	Beside(bWinter ? .6 : bDesert ? 2.6 : 5.0, bDesert ? 2.2 : 1.7, bDesert ? 90 : 40, 1.2, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 7, Z / 7, 83) > -.15) Put(Low, X, Z, .6 + .7 * R.FRand(), false); });
+	Beside(bHigh ? .55 : bDesert ? .30 : .12, 3.5, bHigh || bDesert ? 90 : 60, 1.2, [&](double X, double Z, double) { Put(Big, X, Z, .35 + (bHigh || bDesert ? 2.4 : 1.1) * R.FRand() * R.FRand(), true); });
 	Beside(4.0, .15, 14, 2.4, [&](double X, double Z, double Real) { const double Q = R.FRand(); Put(Little, X, Z, Real < 2.5 ? .25 + .5 * Q * Q : .3 + 1.3 * Q * Q * Q, true); });
 
 	// A thicket where the trees begin: it closes the view between the trunks, so the road runs through a forest and not a park.
-	Beside(bWinter ? 2.0 : 9.0, 4.6, 26, 1.25, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 13, Z / 13, 85) > -.28) Put(Small, X, Z, .35 + .75 * R.FRand(), false); });
-	Beside(bWinter ? .5 : 11.0, 2.8, 22, 1.2, [&](double X, double Z, double Real) { if (rally::Stage::Noise(X / 9, Z / 9, 86) > -.25) Put(Low, X, Z, 1.0 + 1.1 * R.FRand() * SmoothStep(3.5, 8, Real), false); });
+	Beside(bWinter ? 2.0 : bDesert ? 0.0 : 9.0, 4.6, 26, 1.25, [&](double X, double Z, double) { if (rally::Stage::Noise(X / 13, Z / 13, 85) > -.28) Put(Small, X, Z, .35 + .75 * R.FRand(), false); });
+	Beside(bWinter ? .5 : bDesert ? 1.6 : 11.0, 2.8, bDesert ? 45 : 22, 1.2, [&](double X, double Z, double Real) { if (rally::Stage::Noise(X / 9, Z / 9, 86) > -.25) Put(Low, X, Z, 1.0 + 1.1 * R.FRand() * SmoothStep(3.5, 8, Real), false); });
 	// Loose stones on gravel roads, swept out of the wheel tracks to the middle and the edges.
 	FGroup Loose = Load(Stones);
-	for (int32 I = 0; I < S.N * 9; I++)
+	for (int32 I = 0; I < S.N * (bDesert ? 4 : 9); I++)
 	{
 		const double A = R.FRand() * (S.N - 2), Hw = S.HW[(int)A], D = (R.FRand() * 2 - 1) * (Hw + .3), T = (FMath::Abs(D - 0.35 * FMath::Sin(A / 37)) - 0.8) / 0.34;
-		if (R.FRand() < FMath::Exp(-T * T) * .93 || S.Share(rally::Surf::Gravel, A, D, .04) < .5) continue;
+		if (R.FRand() < FMath::Exp(-T * T) * .93 || S.Share(rally::Surf::Gravel, A, D, .04) < .5 || S.SandAt(A, D) > .3) continue;
 		double X, Z; OnRoad(S, A, D, X, Z); const double Q = R.FRand(); Put(Loose, X, Z, .09 + .20 * Q * Q * Q, true);
 	}
 	Place(Loose, 55, false);
@@ -304,6 +342,8 @@ void ARallyWorld::PlantBed(FBed& Bed)
 		int M; double A, D, O; S.Locate(X, Z, M, A, D, O); const double Off = FMath::Max(FMath::Abs(D), O) - S.HW[M];
 		// Thin at the edge of the road, thick on the verge, patchy under the trees.
 		if (Off < .25 || Big > SmoothStep(.0, 1.3, Off) * (1.05 + .55 * rally::Stage::Noise(X / 5.5, Z / 5.5, 84))) continue;
+		if (S.Country == rally::Land::Desert && FMath::Frac(Q * 53.9f) > .035f + .11f * FMath::Max(0.0, rally::Stage::Noise(X / 9, Z / 9, 87))) continue;
+		if (S.Country == rally::Land::Alpine && FMath::Frac(Q * 71.3f) < S.SnowOn(X, Z, S.BaseAt(X, Z)) * 1.6 + .35 * (1 - S.Growth(X, Z, S.BaseAt(X, Z)))) continue;
 		const bool Trod = ARallyGate::Trodden(S, A, Off); if (Trod && FMath::Frac(Q * 37.3f) > .45f) continue;
 		const float Snowy = S.Trend(rally::Surf::Snow, A); if (Snowy > .45 && FMath::Frac(Q * 61.7f) > .05f + .10f * FMath::Max(0.0, rally::Stage::Noise(X / 4, Z / 4, 87))) continue;     // only a few straws stick out of the snow
 		FKind* K = Pick(GrassKinds, Q, Snowy > .45); if (!K) continue;
@@ -331,7 +371,7 @@ void ARallyWorld::Tick(float Dt)
 		else for (FKind& K : GrassKinds)
 		{
 			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetStaticMesh(K.Mesh); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false); C->bAffectDistanceFieldLighting = false;
-			C->SetCullDistances((int32)(GrassReach * 70), (int32)(GrassReach * 100)); C->SetupAttachment(RootComponent); C->RegisterComponent(); Parts.Add(C); B.Comps.Add(C);
+			C->SetCullDistances((int32)(GrassReach * 70), (int32)(GrassReach * 100)); Colour(C, K); C->SetupAttachment(RootComponent); C->RegisterComponent(); Parts.Add(C); B.Comps.Add(C);
 		}
 		PlantBed(B);
 	}

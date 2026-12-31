@@ -19,7 +19,7 @@ for side in ('left', 'right'):
     for sev in ONES[:6] + ['hairpin']:
         for more in ('', ' long'):
             t = f'{side} {sev}{more}'; add(t); add('into ' + t)
-for t in ('jump', 'ice', 'ice on the left', 'ice on the right'): add(t)
+for t in ('jump', 'ice', 'ice on the left', 'ice on the right', 'sand', 'sand on the left', 'sand on the right'): add(t)
 road = ('gravel', 'tarmac', 'snow')
 for a in road:
     add('onto ' + a)

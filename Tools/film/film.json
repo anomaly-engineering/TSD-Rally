@@ -3,7 +3,7 @@
  "about": "The intro film: everything that decides what it looks and sounds like. film.ps1 makes the film from this. Times are seconds. Shots are cut together in this order.",
  "how": "at: where the car is when the shot begins (start, finish-60, jump:1+10, control:2, speed:2, grid, metres). from: where it is put to drive up to it, otherwise it drives from the start. hold: waits that long first. pace: times the target speed, 99 is flat out. cam: chase, driver or bonnet of the game, or a camera of its own. on road: metres along from ref (otherwise from at), side, height; on car: forward, right, up; on along: metres of road ahead of the car, side, height. Each key starts with its time. zoom: how much, and the middle of the part shown (0 to 1).",
  "music_note": "The track runs at 140 beats a minute, a bar is 1.7143 s and its parts change on whole bars: loud from bar 10 (17.143 s), quiet 25 to 30, loud from 30, quiet 50 to 60, loud from 60 (102.857 s), quiet from 130 (222.857 s). title begins on a loud part, go_gravel 36 bars later on the next, end 12 bars after that.",
- "fps": 60, "size": [1920, 1080], "megabits": 7.5, "track": "Import/Music/TheDrive.mp3",
+ "fps": 60, "size": [2560, 1440], "megabits": 20, "track": "Import/Music/TheDrive.mp3",
  "shots": [
   {"id":"gravel_low","dirt":0.35,"map":0,"seed":105,"level":0,"car":2,"style":1,"livery":0,"at":"286","from":"grid","pace":99,"len":3.0,
    "cam":{"on":"road","keys":[[0,66,-3.6,0.42],[3.0,67,-3.6,0.42]],"look":{"on":"car","keys":[[0,0,0,0.25]]},"mm":[[0,60],[1.7,30],[3.0,30]],"lag":0.05,"hand":0.25}},

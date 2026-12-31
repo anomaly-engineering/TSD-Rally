@@ -8,8 +8,10 @@
 
 namespace rally
 {
-enum class Surf : uint8_t { Gravel, Tarmac, Grass, Snow, Ice };
-enum class FK : uint8_t { Washboard, Potholes, Ridge, Stones, Jump, Cobbles, Joints, LooseGravel, Smooth, Ice };
+enum class Surf : uint8_t { Gravel, Tarmac, Grass, Snow, Ice, Sand };
+/// What the country is like.
+enum class Land : uint8_t { Forest, Desert, Alpine };
+enum class FK : uint8_t { Washboard, Potholes, Ridge, Stones, Jump, Cobbles, Joints, LooseGravel, Smooth, Ice, Sand };
 
 /// A stretch of road with a deliberate bump pattern. Side: -1 left half, 0 both, +1 right half.
 struct Feat { FK Kind; double S0, S1, Amp, Lam = 1; int Side = 0; std::string Name; };
@@ -26,7 +28,7 @@ class RALLYCORE_API Stage
 {
 public:
     static constexpr double Cell = 4, JumpH = 0.70, JumpL = 1.6, MixLen = 1000;
-    static constexpr int Rally = 4, Lab = 4;
+    static constexpr int Lab = 4, Desert = 5, Mountain = 6, Maps = 7;
 
     std::string Name, Blurb;
     int N = 0;
@@ -43,6 +45,8 @@ public:
     std::vector<double> Controls;
     int Seed = 0, Pace = 0;
     bool Wet = false;                                // it rains: tarmac, gravel and grass give less grip
+    Land Country = Land::Forest;
+    double TreeLine = 1e9, SnowLine = 1e9;           // heights above which no tree grows and snow lies all year
     std::vector<Part> Parts;                         // empty unless the surface changes along the way
     double GX = 0, GZ = 0;
     int GW = 0, GH = 0;
@@ -63,7 +67,15 @@ public:
     /// The same without patches: an even fade along each mixed stretch.
     double Trend(Surf r, double s) const;
     /// How icy the road is, 0 packed snow to 1 bare ice. Graphics and physics share it.
-    double IceAt(double s, double d) const;
+    double IceAt(double s, double d) const { return Spread(FK::Ice, s, d); }
+    /// How deep in blown sand the road is, 0 to 1.
+    double SandAt(double s, double d) const { return Country == Land::Desert ? Spread(FK::Sand, s, d) : 0; }
+    /// Old snow on open mountain land, 0 to 1.
+    double SnowOn(double x, double z, double y) const;
+    /// How many of the trees of the valley still grow at this height, 0 to 1.
+    double Growth(double x, double z, double y) const;
+    /// Flat-topped hills of the desert, metres.
+    static double Mesa(double x, double z);
     const std::vector<int>& Near(double s) const;    // indices into Feats
 
     void Locate(double x, double z, int& n, double& s, double& d, double& over) const;
@@ -76,6 +88,7 @@ public:
     }
     const std::string* FeatureAt(double s) const;
 
+    double BaseAt(double x, double z) const;         // height of the land, without the road
     static double Noise(double x, double y, int seed = 0);
     static double R01(int a, int b, int c = 0);
     /// The arches are stretched sideways by this much to fit the road.
@@ -86,7 +99,7 @@ public:
     template <class F> void FencesNear(double s, F&& f) const { if (s < StartS + 60 || s > FinishS - 60) for (auto& w : Fences) if (std::abs(w.S - s) < 12) f(w); }
     static const char* MapName(int id);
     static const char* MapBlurb(int id);
-    /// 0 to 3 are rally stages with a new road for every seed, 4 is the haptics strip.
+    /// Rally stages with a new road for every seed, except Lab: that is the haptics strip.
     static std::unique_ptr<Stage> Make(int id, int seed, int pace = 0, bool wet = false);
 
 private:
@@ -95,11 +108,12 @@ private:
     std::unordered_map<int64_t, std::vector<int>> treeHash;
 
     Stage(std::string name, std::string blurb, Surf road, const std::vector<Seg>& segs, float hw, const std::function<double(double)>& elev, std::vector<Feat> feats,
-          double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts);
+          double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts, Land country = Land::Forest, double treeLine = 1e9, double snowLine = 1e9);
     double Into(int i, double s, double d, double soft) const;
+    double Spread(FK kind, double s, double d) const;
     void IndexFeats(); void BuildGrid(double hills); void BuildNotes(); void PlantTrees(double density); void PutFences();
     double D2(int n, double x, double z) const { double a = X[n] - x, b = Z[n] - z; return a * a + b * b; }
-    double YAt(double s) const; double BaseAt(double x, double z) const; double Relief(double s, double d, double hw, bool fine) const;
+    double YAt(double s) const; double Relief(double s, double d, double hw, bool fine) const;
     static int64_t HashKey(double x, double z) { return (int64_t)(((uint64_t)(int64_t)std::floor(x / 8) << 32) ^ (uint32_t)(int)std::floor(z / 8)); }
     static std::unique_ptr<Stage> Generate(int map, int seed, int pace, bool wet);
     static bool Clear(const std::vector<Seg>& segs);

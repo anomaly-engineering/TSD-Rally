@@ -303,6 +303,7 @@ AudioInputs Audio::Derive(const AudioFrame& f)
     case AudioSurface::Snow: o.Soft = 1; o.Tarmac = 0.55f; break;
     case AudioSurface::Ice: o.Soft = 0.8f; o.Tarmac = 0.85f; break;
     case AudioSurface::Grass: o.Soft = 0.5f; break;
+    case AudioSurface::Sand: o.Soft = 0.7f; o.Tarmac = 0.25f; break;
     case AudioSurface::Tarmac: o.Tarmac = 1; break;
     case AudioSurface::Gravel: break;
     }

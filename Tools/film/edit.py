@@ -98,7 +98,7 @@ fr = lambda t: int(round(t * fps)) + 1
 for i, c in enumerate(F['cards']):
     a = fr(cut.when(F, c)); b = min(fr(cut.when(F, c) + c['len']), total + 1); x = lay(os.path.join(over, f'card{i:02d}.png'), a, b, 3 + i % 2, c.get('up', 12), c.get('down', 12))
     if c['kind'] in ('title', 'word'):      # slides in the way the letters lean and settles
-        for t, v in ((a, -70), (a + 9, -14), (a + 26, 0)): x.transform.offset_x = v; x.transform.keyframe_insert('offset_x', frame=t)
+        for t, v in ((a, -70), (a + 9, -14), (a + 26, 0)): x.transform.offset_x = v * F['size'][0] / 1920; x.transform.keyframe_insert('offset_x', frame=t)
 for i, s in enumerate(F['said']):
     if s['text'] in F.get('no_caption', []): continue
     follow = F['said'][i + 1]['at'] if i + 1 < len(F['said']) else 1e9; e = min(max(s['end'] + .35, s['at'] + 1.0), follow); lay(os.path.join(over, f'cap{i:02d}.png'), fr(s['at'] - .05), min(fr(e - .05), total + 1), 5 + i % 2, 5, 5 if follow > s['end'] + .5 else 0)

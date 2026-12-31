@@ -21,10 +21,10 @@ static float CloudLight(bool bWinter) { return bWinter ? 4200 : 3500; }
 
 ARallyRain::ARallyRain() { PrimaryActorTick.bCanEverTick = false; RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root")); RootComponent->SetMobility(EComponentMobility::Movable); }
 
-void ARallyRain::Sky(AActor* To, bool bWinter)
+void ARallyRain::Sky(AActor* To, bool bWinter, bool bDesert)
 {
 	auto Add = [&]<class T>(T*) { T* C = NewObject<T>(To); if constexpr (std::is_base_of_v<USceneComponent, T>) { C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(To->GetRootComponent()); } return C; };
-	const float Bright = CloudLight(bWinter); const FLinearColor Tint(.92f, .965f, 1);
+	const float Bright = CloudLight(bWinter); const FLinearColor Tint = bDesert ? FLinearColor(1, .955f, .90f) : FLinearColor(.92f, .965f, 1);
 	// The clouds are one closed layer painted on a dome: cheaper than the drifting clouds of a dry day, and the sky light and every puddle take their light from it.
 	UStaticMeshComponent* D = Add((UStaticMeshComponent*)nullptr); D->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"))); D->SetCollisionEnabled(ECollisionEnabled::NoCollision); D->SetCastShadow(false); D->bAffectDistanceFieldLighting = false; D->bAffectDynamicIndirectLighting = false; D->SetVisibleInRayTracing(false); D->SetRelativeScale3D(FVector(36000));
 	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Rally/Materials/M_Overcast.M_Overcast"))) { D->SetMaterial(0, M); if (UMaterialInstanceDynamic* I = D->CreateDynamicMaterialInstance(0)) { I->SetScalarParameterValue(TEXT("Lum"), Bright); I->SetVectorParameterValue(TEXT("Tint"), Tint); } } D->RegisterComponent();

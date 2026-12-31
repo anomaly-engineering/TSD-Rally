@@ -20,7 +20,7 @@ class ARallyRain : public AActor
 public:
 	ARallyRain();
 	/// Hangs the light and sky of a rainy day on an actor that has a root, in place of what ARallyGame::Sky makes for a dry one.
-	static void Sky(AActor* To, bool bWinter);
+	static void Sky(AActor* To, bool bWinter, bool bDesert = false);
 	/// Once a frame, after the car and its camera have moved. bFalls: it rains (or snows). Wet: how wet the ground is, 0 to 1; also handed to all materials as Wet in MPC_Weather.
 	void Fall(bool bFalls, float Wet, const FRallySim& Sim, const FRallyView& V, const ARallyCar& Car, const ARallyWorld& World, float Dt);
 

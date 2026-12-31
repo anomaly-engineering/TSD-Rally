@@ -38,8 +38,8 @@ void ARallyDust::Blow(const FRallyView& V, float WheelX, const FVector& Eye, flo
 				FPuff& P = Puffs.AddDefaulted_GetRef(); const FVector Foot = V.Pos + Turn.RotateVector(ToUE(I % 2 ? WheelX : -WheelX, V.HubY + W.C - V.Radius + .08, W.Z));
 				P.At = Foot - V.Vel * Dt * Dice.FRand() + Dice.VRand() * 12; P.Vel = V.Vel * Dice.FRandRange(.30f, .82f) + Dice.VRand() * (50 + Pace * 3) + FVector(0, 0, Snow ? 90 : Tar ? 55 : 70); P.Age = 0; P.Seed = Dice.FRand(); P.Turn = Dice.FRandRange(0.f, 360.f);
 				const float Strong = FMath::Clamp(Pace / 28 + Slide * .3f, .25f, 1.f);
-				P.Life = (Snow ? 1.3f : Tar ? 1.6f : 2.6f) * Dice.FRandRange(.7f, 1.3f); P.From = Tar ? 25 : 42; P.To = (Snow ? 240 : Tar ? 230 : 400) * Dice.FRandRange(.7f, 1.25f); P.Deep = (Snow ? .55f : Tar ? .28f : .50f) * Strong;
-				P.Tint = Snow ? FLinearColor(.80f, .84f, .90f) : Loose ? FLinearColor(.36f, .30f, .235f) : FLinearColor(.55f, .55f, .56f);
+				P.Life = (Snow ? 1.3f : Tar ? 1.6f : 2.6f) * Dice.FRandRange(.7f, 1.3f); P.From = Tar ? 25 : 42; P.To = (Snow ? 240 : Tar ? 230 : 400) * Dice.FRandRange(.7f, 1.25f); P.Deep = (Snow ? .55f : Tar ? .28f : .50f) * Strong; if (bDesert) { P.Life *= 1.35f; P.To *= 1.25f; P.Deep *= 1.15f; }
+				P.Tint = Snow ? FLinearColor(.80f, .84f, .90f) : Loose ? bDesert ? FLinearColor(.50f, .365f, .235f) : FLinearColor(.36f, .30f, .235f) : FLinearColor(.55f, .55f, .56f);
 				if (Soaked) { P.Life = (Tar ? 1.15f : .8f) * Dice.FRandRange(.6f, 1.3f); P.From = 16; P.To = (Tar ? 210 : 150) * Dice.FRandRange(.6f, 1.3f); P.Deep = (Tar ? .52f : .46f) * FMath::Clamp(Pace / 30, .2f, 1.f); P.Vel = V.Vel * Dice.FRandRange(.45f, .92f) + Dice.VRand() * (40 + Pace * 3) + FVector(0, 0, 50 + Pace * 4); P.Tint = Tar ? FLinearColor(.66f, .69f, .72f) : FLinearColor(.34f, .305f, .26f); }
 			}
 		}

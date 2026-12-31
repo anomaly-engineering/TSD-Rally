@@ -34,6 +34,8 @@
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
@@ -500,19 +502,25 @@ ARallyGame::ARallyGame() { PrimaryActorTick.bCanEverTick = true; DefaultPawnClas
 
 void ARallyGame::Sky()
 {
-	UWorld* W = GetWorld(); Sun = W->SpawnActor<AActor>(); USceneComponent* Root = NewObject<USceneComponent>(Sun); Sun->SetRootComponent(Root); Root->RegisterComponent(); if (bRain) { ARallyRain::Sky(Sun, bWinter); return; }
+	UWorld* W = GetWorld(); Sun = W->SpawnActor<AActor>(); USceneComponent* Root = NewObject<USceneComponent>(Sun); Sun->SetRootComponent(Root); Root->RegisterComponent(); const bool bDesert = Country == rally::Land::Desert, bHigh = Country == rally::Land::Alpine;
+	if (UMaterialParameterCollection* M = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Rally/Materials/MPC_Weather.MPC_Weather")))
+	{
+		auto Tell = [&](const TCHAR* N, float V) { UKismetMaterialLibrary::SetScalarParameterValue(this, M, N, V); };
+		Tell(TEXT("Desert"), bDesert); Tell(TEXT("Alpine"), bHigh); Tell(TEXT("TreeLine"), bHigh ? (float)Sim->Stage->TreeLine * 100 : 1e7f);
+	}
+	if (bRain) { ARallyRain::Sky(Sun, bWinter, bDesert); return; }
 	auto Add = [&]<class T>(T*) { T* C = NewObject<T>(Sun); if constexpr (std::is_base_of_v<USceneComponent, T>) { C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(Root); } return C; };
-	UDirectionalLightComponent* L = Add((UDirectionalLightComponent*)nullptr); L->SetIntensity(bWinter ? 52000 : 66000); L->bUseTemperature = true; L->Temperature = bWinter ? 6300 : 6000; L->SetWorldRotation(FRotator(bWinter ? -26 : -34, -128, 0)); L->bAtmosphereSunLight = true; L->bCastCloudShadows = true; L->CloudShadowStrength = .55f; L->LightSourceAngle = .55f;
+	UDirectionalLightComponent* L = Add((UDirectionalLightComponent*)nullptr); L->SetIntensity(bWinter ? 52000 : bDesert ? 88000 : bHigh ? 80000 : 66000); L->bUseTemperature = true; L->Temperature = bWinter ? 6300 : bDesert ? 5500 : 6000; L->SetWorldRotation(FRotator(bWinter ? -26 : bDesert ? -31 : bHigh ? -38 : -34, bDesert ? -112 : -128, 0)); L->bAtmosphereSunLight = true; L->bCastCloudShadows = true; L->CloudShadowStrength = .55f; L->LightSourceAngle = .55f;
 	L->DynamicShadowDistanceMovableLight = 60000; L->bEnableLightShaftBloom = false; L->RegisterComponent();
-	USkyAtmosphereComponent* A = Add((USkyAtmosphereComponent*)nullptr); A->RegisterComponent();
+	USkyAtmosphereComponent* A = Add((USkyAtmosphereComponent*)nullptr); if (bHigh) { A->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform; A->SetWorldLocation(FVector(0, 0, -90000)); } A->RegisterComponent();      // the valley lies far below the start: without this it would be under the horizon of the sky
 	USkyLightComponent* K = Add((USkyLightComponent*)nullptr); K->bRealTimeCapture = true; K->SetIntensity(bWinter ? 1.3f : 1.35f); K->RegisterComponent();
-	UExponentialHeightFogComponent* F = Add((UExponentialHeightFogComponent*)nullptr); F->SetFogDensity(bWinter ? .022f : .016f); F->SetFogHeightFalloff(.12f); F->SetVolumetricFog(true); F->SetVolumetricFogScatteringDistribution(.55f); F->SetVolumetricFogExtinctionScale(1); F->SetVolumetricFogDistance(9000); F->RegisterComponent();
+	UExponentialHeightFogComponent* F = Add((UExponentialHeightFogComponent*)nullptr); F->SetFogDensity(bWinter ? .022f : bDesert ? .0075f : bHigh ? .007f : .016f); if (bHigh) { F->SetFogHeightFalloff(.022f); F->SetWorldLocation(FVector(0, 0, -30000)); } if (!bHigh) F->SetFogHeightFalloff(.12f); F->SetVolumetricFog(true); F->SetVolumetricFogScatteringDistribution(.55f); F->SetVolumetricFogExtinctionScale(1); F->SetVolumetricFogDistance(9000); F->RegisterComponent();
 	if (UMaterialInterface* Cloud = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"))) { UVolumetricCloudComponent* C = Add((UVolumetricCloudComponent*)nullptr); C->SetMaterial(Cloud); C->RegisterComponent(); }
 	UPostProcessComponent* P = Add((UPostProcessComponent*)nullptr); P->bUnbound = true; FPostProcessSettings& Q = P->Settings;
-	Q.bOverride_AutoExposureMinBrightness = Q.bOverride_AutoExposureMaxBrightness = true; Q.AutoExposureMinBrightness = bWinter ? 11.2f : 10.8f; Q.AutoExposureMaxBrightness = 15.5f; Q.bOverride_AutoExposureBias = true; Q.AutoExposureBias = bWinter ? .75f : -.45f;
+	Q.bOverride_AutoExposureMinBrightness = Q.bOverride_AutoExposureMaxBrightness = true; Q.AutoExposureMinBrightness = bWinter ? 11.2f : 10.8f; Q.AutoExposureMaxBrightness = 15.5f; Q.bOverride_AutoExposureBias = true; Q.AutoExposureBias = bWinter ? .75f : bDesert ? .40f : bHigh ? -.55f : -.45f;
 	Q.bOverride_MotionBlurAmount = Q.bOverride_MotionBlurMax = true; Q.MotionBlurAmount = .35f; Q.MotionBlurMax = 3; Q.bOverride_BloomIntensity = true; Q.BloomIntensity = .5f; Q.bOverride_VignetteIntensity = true; Q.VignetteIntensity = .3f;
 	// Graded like an overcast northern day on film: cool, a little drained, with open shadows.
-	Q.bOverride_WhiteTemp = true; Q.WhiteTemp = bWinter ? 5350 : 5750; Q.bOverride_ColorSaturation = true; Q.ColorSaturation = FVector4(.93, .93, .93, 1); Q.bOverride_FilmSlope = Q.bOverride_FilmToe = true; Q.FilmSlope = .87f; Q.FilmToe = .53f; P->RegisterComponent();
+	Q.bOverride_WhiteTemp = true; Q.WhiteTemp = bWinter ? 5350 : bDesert ? 6250 : bHigh ? 6000 : 5750; Q.bOverride_ColorSaturation = true; const double Full = bDesert ? 1.0 : bHigh ? .98 : .93; Q.ColorSaturation = FVector4(Full, Full, Full, 1); Q.bOverride_FilmSlope = Q.bOverride_FilmToe = true; Q.FilmSlope = .87f; Q.FilmToe = .53f; P->RegisterComponent();
 }
 
 void ARallyGame::BeginPlay()
@@ -524,7 +532,7 @@ void ARallyGame::BeginPlay()
 	Sim = MakeShared<FRallySim>(); Sim->Start(Window, TestPort); int32 Kind; if (TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCar="), Kind)) Sim->Cfg.Car = FMath::Clamp(Kind, 0, 4);
 	if (TestPort > 0) { int32 Q; FParse::Value(Cmd, TEXT("RallyRow="), Sim->Row); if (FParse::Value(Cmd, TEXT("RallyStyle="), Q)) Sim->Cfg.Style = FMath::Clamp(Q, 0, 2); if (FParse::Value(Cmd, TEXT("RallyLivery="), Q)) Sim->Cfg.Livery = FMath::Clamp(Q, 0, FRallySim::Paints - 1); if (FParse::Value(Cmd, TEXT("RallyRims="), Q)) Sim->Cfg.Wheels = FMath::Clamp(Q, 0, FRallySim::RimCount - 1); if (FParse::Value(Cmd, TEXT("RallyLamps="), Q)) Sim->Cfg.Lamps = FMath::Clamp(Q, 0, FRallySim::LampCount - 1); if (FString F; FParse::Value(Cmd, TEXT("RallyKeep="), F)) Sim->KeepIn(F); if (FParse::Value(Cmd, TEXT("RallyCredits="), Q)) Sim->Cfg.Credits = Q; Sim->bPayAll = FParse::Param(Cmd, TEXT("RallyPay"));
 		Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")) || FParse::Param(Cmd, TEXT("RallyShop")); if (FParse::Param(Cmd, TEXT("RallyShop"))) Sim->OpenShop(true); if (FParse::Value(Cmd, TEXT("RallyTab="), Q)) { Sim->OpenControls(true); Sim->Tab = FMath::Clamp(Q, 0, 3); Sim->Row = 2; } FParse::Value(Cmd, TEXT("RallySteer="), Sim->TestSteer); if (FParse::Value(Cmd, TEXT("RallyRain="), Q)) Sim->Cfg.Weather = FMath::Clamp(Q, 0, 1); }
-	Sim->Camera = Cam; Sim->Load(FMath::Clamp(Map, 0, 4), Seed); if (float Hard; TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCrash="), Hard)) Sim->Smash(Hard);
+	Sim->Camera = Cam; Sim->Load(FMath::Clamp(Map, 0, rally::Stage::Maps - 1), Seed); if (float Hard; TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCrash="), Hard)) Sim->Smash(Hard);
 	World = GetWorld()->SpawnActor<ARallyWorld>(); Car = GetWorld()->SpawnActor<ARallyCar>(); Dust = GetWorld()->SpawnActor<ARallyDust>(); Gate = GetWorld()->SpawnActor<ARallyGate>(); Rain = GetWorld()->SpawnActor<ARallyRain>(); Crowd = GetWorld()->SpawnActor<ARallyCrowd>(); Car->Sound->Sim = Sim; Car->Sound->Start(); if (TestPort > 0) FParse::Value(Cmd, TEXT("RallyDirtWet="), Car->Wet);
 	if (APlayerController* P = GetWorld()->GetFirstPlayerController()) { P->Possess(Car); P->SetViewTarget(Car); P->bEnableClickEvents = true; }
 	FString At; if (FParse::Value(Cmd, TEXT("RallyShots="), At, false)) { TArray<FString> L; At.ParseIntoArray(L, TEXT(",")); for (const FString& Q : L) ShotAt.Add(FCString::Atod(*Q)); ShotNo = 0; FParse::Value(Cmd, TEXT("RallyShotName="), ShotName); if (FParse::Value(Cmd, TEXT("RallyShotCars="), At, false)) At.ParseIntoArray(ShotCar, TEXT(",")); }
@@ -574,7 +582,7 @@ void ARallyGame::Tick(float Dt)
 	if (const bool R = Sim->Cfg.Weather == 1; R != bRain) { bRain = R; if (Sun) { Sun->Destroy(); Sky(); } }
 	// A new stage takes about a second to build, and nothing can be drawn meanwhile: so the loading screen goes up first.
 	if (Sim->Layout != Layout && !Curtain->Ready(*this)) { Curtain->Step(*this); Cinema->Step(*this, Dt); return; } const bool bNew = Sim->Layout != Layout;
-	if (Sim->Layout != Layout) { Layout = Sim->Layout; const bool W = Sim->Stage->Road == rally::Surf::Snow && !Sim->Stage->Mixed(); if (!Sun || W != bWinter) { if (Sun) Sun->Destroy(); bWinter = W; Sky(); } Crowd->bRaining = bRain && !bWinter; Crowd->Show(Sim->Stage, *World); World->Show(Sim->Stage); Gate->Show(Sim->Stage, *World); Gate->SetWet(bRain && !bWinter); }
+	if (Sim->Layout != Layout) { Layout = Sim->Layout; const bool W = Sim->Stage->Road == rally::Surf::Snow && !Sim->Stage->Mixed(); const rally::Land At = Sim->Stage->Country; if (!Sun || W != bWinter || At != Country || At == rally::Land::Alpine) { if (Sun) Sun->Destroy(); bWinter = W; Country = At; Sky(); } Dust->bDesert = At == rally::Land::Desert; Crowd->bRaining = bRain && !bWinter; Crowd->Show(Sim->Stage, *World); World->Show(Sim->Stage); Gate->Show(Sim->Stage, *World); Gate->SetWet(bRain && !bWinter); }
 	if (GEngine->GameViewport && GEngine->GameViewport->Viewport) { static bool Was = true; const bool Now = GEngine->GameViewport->Viewport->HasFocus(); if (Now != Was) { Was = Now; Sim->SetFocused(Now); } }
 	if (bNew) Curtain->Built(); Curtain->Step(*this);
 	Cinema->Step(*this, Dt); if (!Cinema->Playing()) Sim->Poll(); if (Sim->bQuit) { Sim->bQuit = false; FPlatformMisc::RequestExit(false); }

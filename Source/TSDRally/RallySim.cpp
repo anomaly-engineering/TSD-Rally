@@ -69,18 +69,18 @@ void FRallySim::Stop()
 int32 FRallySim::NewSeed() { return Testing ? 100 + ++Seeds : FMath::RandRange(1, (1 << 28) - 1); }
 void FRallySim::Ahead(int32 Id)
 {
-	if (Id >= RStage::Rally || Prep[Id].valid()) return; const int32 Seed = NewSeed(), Level = Cfg.Level; const bool bWet = Rainy(Id);
+	if (Id == RStage::Lab || Prep[Id].valid()) return; const int32 Seed = NewSeed(), Level = Cfg.Level; const bool bWet = Rainy(Id);
 	Prep[Id] = std::async(std::launch::async, [Id, Seed, Level, bWet] { return std::shared_ptr<RStage>(RStage::Make(Id, Seed, Level, bWet)); });
 }
 std::shared_ptr<RStage> FRallySim::Fetch(int32 Id)
 {
-	if (Id >= RStage::Rally) return RStage::Make(Id, 0, 0, Rainy(Id)); std::shared_ptr<RStage> St = Prep[Id].valid() ? Prep[Id].get() : std::shared_ptr<RStage>(RStage::Make(Id, NewSeed(), Cfg.Level, Rainy(Id)));
+	if (Id == RStage::Lab) return RStage::Make(Id, 0, 0, Rainy(Id)); std::shared_ptr<RStage> St = Prep[Id].valid() ? Prep[Id].get() : std::shared_ptr<RStage>(RStage::Make(Id, NewSeed(), Cfg.Level, Rainy(Id)));
 	return St->Pace == Cfg.Level && St->Wet == Rainy(Id) ? St : std::shared_ptr<RStage>(RStage::Make(Id, St->Seed, Cfg.Level, Rainy(Id)));
 }
 
 void FRallySim::Load(int32 Id, int32 Seed)
 {
-	std::shared_ptr<RStage> St = Seed > 0 && Id < RStage::Rally ? std::shared_ptr<RStage>(RStage::Make(Id, Seed, Cfg.Level, Rainy(Id))) : Fetch(Id);
+	std::shared_ptr<RStage> St = Seed > 0 && Id != RStage::Lab ? std::shared_ptr<RStage>(RStage::Make(Id, Seed, Cfg.Level, Rainy(Id))) : Fetch(Id);
 	{ FScopeLock L(&Gate); Score.reset(); Car = std::make_unique<rally::Car>(*St, Cfg.Car, (rally::Axles)(int)Cfg.Drive); Stage = St; Map = Id; Layout++; NewNotes = true; }
 	Restart(); Ahead(Id); UE_LOG(LogRallySim, Display, TEXT("Stage %d, road %d, %s, first average %d, finish at %.0f m"), Id, St->Seed, St->Wet ? TEXT("wet") : TEXT("dry"), St->CastAt(St->StartS + 1), St->FinishS);
 }
@@ -425,7 +425,7 @@ void FRallySim::Turn(int32 Dir)
 	if (bGarage) { const TArray<FRow> R = Rows(); if (R.IsValidIndex(Row) && R[Row].Options.Num()) Pick(Row, Step(R[Row].Now, R[Row].Options.Num())); return; }
 	switch (Row)
 	{
-	case 2: NextMap = Step(LoadAt > 0 ? NextMap : Map, 5); NextSeed = 0; LoadAt = Soon; break;
+	case 2: { static const int32 Order[RStage::Maps] = { 0, 1, 2, RStage::Desert, RStage::Mountain, 3, RStage::Lab }; int32 At = 0; for (int32 I = 0; I < RStage::Maps; I++) if (Order[I] == (LoadAt > 0 ? NextMap : Map)) At = I; NextMap = Order[Step(At, RStage::Maps)]; } NextSeed = 0; LoadAt = Soon; break;
 	case 3: Cfg.Weather = Step(Cfg.Weather, 2); if (LoadAt <= 0) { NextMap = Map; NextSeed = Stage ? Stage->Seed : 0; } LoadAt = Soon; break;      // the same road, with the grip and the average speeds of the new weather
 	case 4: Cfg.Level = Step(Cfg.Level, rally::Tsd::Levels); if (LoadAt <= 0) NextMap = Map; NextSeed = 0; LoadAt = Soon; break;
 	case 5: Cfg.CoDriver = !Cfg.CoDriver; break;

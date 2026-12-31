@@ -123,7 +123,7 @@ inline std::string Lower(std::string t) { for (char& c : t) if (c >= 'A' && c <=
 
 inline std::string Words(const CallNote& n)
 {
-    if (n.Dir == 0) return n.Text == "ICE LEFT" ? "ice on the left" : n.Text == "ICE RIGHT" ? "ice on the right" : Lower(n.Text);
+    if (n.Dir == 0) return n.Text == "ICE LEFT" ? "ice on the left" : n.Text == "ICE RIGHT" ? "ice on the right" : n.Text == "SAND LEFT" ? "sand on the left" : n.Text == "SAND RIGHT" ? "sand on the right" : Lower(n.Text);
     static const char* const num[] = { "one", "two", "three", "four", "five", "six" }; std::string o;
     for (char c : Lower(n.Text)) if (c >= '1' && c <= '6') o += num[c - '1']; else o += c;
     return o;

@@ -2,7 +2,7 @@
 # Then run screens_import.py in the editor to turn the pictures into textures.
 param([string]$from = "$PSScriptRoot\..\..\Saved\Screens")
 Add-Type -AssemblyName System.Drawing; $root = [IO.Path]::GetFullPath("$PSScriptRoot\..\.."); $from = [IO.Path]::GetFullPath($from); $out = "$root\Saved\Screens\ready"; $null = New-Item -ItemType Directory -Force $out, "$root\Content\Splash"
-$pick = [ordered]@{ Gravel = 2; Tarmac = 2; Snow = 6; Mixed = 6; Start = 6; Rain = 2 }
+$pick = [ordered]@{ Gravel = 2; Tarmac = 2; Snow = 6; Mixed = 6; Start = 6; Rain = 2; Desert = 6; Mountain = 6 }
 $jpg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $q = [Drawing.Imaging.EncoderParameters]::new(1); $q.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]93)
 foreach ($n in $pick.Keys) { $p = [Drawing.Image]::FromFile("$from\$($n.ToLower())\$('{0:00000}' -f $pick[$n]).png"); $p.Save("$out\$n.jpg", $jpg, $q); $p.Dispose() }
 # ---- the small window Windows shows while the program starts

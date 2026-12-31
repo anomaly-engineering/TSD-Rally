@@ -11,7 +11,7 @@ namespace rally
 using SpeechClip = std::shared_ptr<const std::vector<float>>;
 
 /// Same order as the stage's surfaces.
-enum class AudioSurface : uint8_t { Gravel, Tarmac, Grass, Snow, Ice };
+enum class AudioSurface : uint8_t { Gravel, Tarmac, Grass, Snow, Ice, Sand };
 enum class EngineNote : uint8_t { FlatFour, V6, InlineFour };
 
 struct AudioWheel
