@@ -13,10 +13,17 @@ ARallyGate::ARallyGate() { PrimaryActorTick.bCanEverTick = false; RootComponent 
 bool ARallyGate::Trodden(const rally::Stage& St, double S, double Off)
 {
 	if (St.Name == rally::Stage::MapName(rally::Stage::Lab)) return false;
-	return Off < 8.5 && ((S > St.StartS - 34 && S < St.StartS + 34) || (S > St.FinishS - 44 && S < St.FinishS + 62));
+	return Off < 8.5 && ((S > St.StartS - 34 && S < St.StartS + 34) || (S > St.FinishS - 44 && S < St.FinishS + 62) || (S > St.StopS() - 14 && S < St.StopS() + 10));
 }
 
 void ARallyGate::SetWet(float Wet) { for (USceneComponent* P : Parts) if (UPrimitiveComponent* C = Cast<UPrimitiveComponent>(P)) C->SetCustomPrimitiveDataFloat(1, Wet); }
+
+void ARallyGate::Count(float Left, float Gone, float Power)
+{
+	// A red lamp goes out with every second, yellow is the last one, green is go. A bit for each lamp from the top.
+	const int32 N = FMath::CeilToInt(Left), Lit = Left > 0 ? (N >= 5 ? 15 : N == 4 ? 14 : N == 3 ? 12 : 8) : Gone < 6 ? 16 : 7, Key = (Lit * 100 + N) * 1000 + FMath::RoundToInt(Power * 200); if (Key == Shown || !Lamps) return;
+	Shown = Key; Lamps->SetCustomPrimitiveDataFloat(2, Lit); Lamps->SetCustomPrimitiveDataFloat(3, N); Lamps->SetCustomPrimitiveDataFloat(4, Power);
+}
 
 void ARallyGate::Show(std::shared_ptr<const rally::Stage> Stage, const ARallyWorld& World)
 {
@@ -59,7 +66,7 @@ void ARallyGate::Show(std::shared_ptr<const rally::Stage> Stage, const ARallyWor
 
 	const double S = St.StartS, F = St.FinishS; UE_LOG(LogRallyGate, Display, TEXT("Start at %.0f m, half width %.2f; finish at %.0f m, half width %.2f"), S, Hw(S), F, Hw(F));
 	Arch(S + 2, TEXT("MI_ArchStart")); Flags(0, { S - 17, S - 5, S + 9, S + 21 });
-	Board(2, S - 34); Board(3, S - 13); Board(4, S - .5); Put(TEXT("Lights"), At(S + .4, -(Hw(S) + .95), -8), S); Tent(S - 5, 1); Tent(S - 14, -1);
+	Board(2, S - 34); Board(3, S - 13); Board(4, S - .5); Lamps = nullptr; Put(TEXT("Lights"), At(S + .4, -(Hw(S) + .95), -8), S); if (Parts.Num()) Lamps = Cast<UPrimitiveComponent>(Parts.Last()); Shown = -1; Count(0, 1e9f); Tent(S - 5, 1); Tent(S - 14, -1);
 	Board(0, F - 100); Arch(F + 1, TEXT("MI_ArchFinish")); Flags(1, { F - 28, F - 14, F + 8, F + 20 });
-	Board(1, F - .5); Tent(F - 5, 1); Board(5, F + 52); Tent(F + 50, -1); Board(6, F + 185);
+	Board(1, F - .5); Tent(F - 5, 1); Board(5, St.StopS()); Flags(1, { St.StopS() - 9, St.StopS() + 5 }); Tent(St.StopS() - 2, -1); Board(6, F + 185);
 }

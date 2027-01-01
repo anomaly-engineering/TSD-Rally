@@ -1,4 +1,5 @@
 #include "../Public/Settings.h"
+#include "Json.h"      // event: Node moved there, so that results.json can use this code too
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -15,16 +16,6 @@ namespace rally
 {
 namespace settingsjson
 {
-enum class Kind { Null, True, False, Number, String, Array, Object };
-
-struct Node
-{
-    Kind Type = Kind::Null;
-    std::string Text;                   // string contents (UTF-8), or a number exactly as written in the file
-    std::vector<std::string> Keys;      // objects only, same length as Items
-    std::vector<Node> Items;
-};
-
 void AppendUtf8(std::string& s, uint32_t c)
 {
     if (c < 0x80) s += (char)c;
@@ -231,7 +222,7 @@ template <class S, class F> void Fields(S& s, F f)
     f("InvertLateralG", s.InvertLateralG); f("InvertLongitudinalG", s.InvertLongitudinalG); f("InvertSuspension", s.InvertSuspension); f("MirrorWorldX", s.MirrorWorldX);
     f("FfbGain", s.FfbGain); f("FfbInvert", s.FfbInvert); f("WheelDegrees", s.WheelDegrees); f("CarDegrees", s.CarDegrees);
     f("Volume", s.Volume); f("FovDegrees", s.FovDegrees); f("Car", s.Car); f("AutoGearbox", s.AutoGearbox); f("CoDriver", s.CoDriver);
-    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbMeasured", s.FfbChecked); f("Weather", s.Weather);
+    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbMeasured", s.FfbChecked); f("Weather", s.Weather); f("Hour", s.Hour);
     f("IntroSeen", s.IntroSeen); f("Wheels", s.Wheels); f("Lamps", s.Lamps); f("Credits", s.Credits); f("StagesDone", s.StagesDone);
     f("OwnPaints", s.OwnPaints); f("OwnWheels", s.OwnWheels); f("OwnLamps", s.OwnLamps);
 }
@@ -270,6 +261,9 @@ bool ReadFile(const std::wstring& path, std::string& text, bool& missing)
     }
     return false;
 }
+
+bool Parse(const std::string& text, Node& root) { root = Node(); return Reader(text).Read(root); }      // event:
+std::string Print(const Node& root) { Writer w; w.Put(root); return w.Out; }      // event:
 }
 
 using namespace settingsjson;

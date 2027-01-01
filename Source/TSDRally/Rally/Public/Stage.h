@@ -93,6 +93,8 @@ public:
     static double R01(int a, int b, int c = 0);
     /// The arches are stretched sideways by this much to fit the road.
     static double ArchWide(double hw) { return std::max(0.8, (hw + 1.1) / 5.2); }
+    /// Where to stop after the finish: the red board. Far enough to get there gently, even on ice.
+    double StopS() const { return FinishS + 130; }
     /// Straight road left after the finish, to stop on.
     static double RunOff(const std::string& name) { return name == MapName(Lab) ? 90 : 200; }
     void At(double s, double d, double& x, double& z) const;
@@ -145,6 +147,8 @@ public:
     /// The speed in m/s that brings a driver back to the perfect time from here.
     double Cap(double s) const;
     void Jump(double s, double time);
+    /// The clock runs from the word go, and a car needs a moment to get going: this many seconds are not counted.
+    static constexpr double Launch = 1.6; void Standing() { offset = Launch; }
     static void Lay(Stage& st, int seed, int pace);
 
 private:

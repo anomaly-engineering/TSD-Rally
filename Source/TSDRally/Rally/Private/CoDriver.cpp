@@ -221,7 +221,7 @@ void CoDriver::Warm()
 {
     std::vector<Call> l;
     for (int g : { 1, -1 }) { l.push_back({ 0, Verdict(0.3 * g) }); l.push_back({ 0, Verdict(20.0 * g) }); for (int i = 1; i <= 10; i++) l.push_back({ 0, Verdict(i * g) }); }
-    l.push_back({ 0, Verdict(0) }); Prepare(l);
+    l.push_back({ 0, Verdict(0) }); for (const char* w : { "five", "four", "three", "two", "one", "go", "good luck", "stop at the red board", "well done" }) l.push_back({ 0, w }); Prepare(l);
 }
 void CoDriver::Prepare(const std::vector<Call>& calls)
 {

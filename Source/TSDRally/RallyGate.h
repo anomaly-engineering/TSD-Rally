@@ -18,9 +18,12 @@ public:
 	void Show(std::shared_ptr<const rally::Stage> Stage, const ARallyWorld& World);
 	/// 0 dry to 1 soaked.
 	void SetWet(float Wet);
+	/// Works the start lights: seconds to the start, and since. Power: 1 for a sunny day, less in the dark.
+	void Count(float Left, float Gone, float Power = 1);
 	/// Ground at the start or finish that is trodden down: no bushes there and only short grass. S along the road, Off metres past its edge.
 	static bool Trodden(const rally::Stage& St, double S, double Off);
 
 private:
+	UPROPERTY() TObjectPtr<class UPrimitiveComponent> Lamps; int32 Shown = -1;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Parts;
 };

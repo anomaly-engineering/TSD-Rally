@@ -15,6 +15,7 @@ class ARallyDust;
 class FRallyFilm;
 class URallyCinema;
 class ARallyGate;
+class ARallyNight;
 class ARallyRain;
 class ARallyWorld;
 class UCameraComponent;
@@ -101,6 +102,7 @@ public:
 	virtual void Tick(float Dt) override;
 
 	TSharedPtr<FRallySim> Sim; FRallyView View;
+	TSharedPtr<class FRallyEvent> Event;                            // the rally weekend and the results
 	UPROPERTY() TObjectPtr<class UAudioComponent> Theme;             // the start menu's music
 	float ThemeLevel = 0;
 	void PlayTheme(float Dt);
@@ -108,6 +110,7 @@ public:
 	UPROPERTY() TObjectPtr<ARallyCar> Car;
 	UPROPERTY() TObjectPtr<ARallyDust> Dust;
 	UPROPERTY() TObjectPtr<ARallyGate> Gate;
+	UPROPERTY() TObjectPtr<ARallyNight> Night; int32 Hour = 0; // lamps and posts; Hour: 0 day, 1 dusk, 2 night
 	UPROPERTY() TObjectPtr<ARallyRain> Rain;
 	float Wet = 0;                                   // how wet the ground is: 0 dry, 1 in the rain. Materials get it as Wet in MPC_Weather
 	UPROPERTY() TObjectPtr<ARallyCrowd> Crowd;

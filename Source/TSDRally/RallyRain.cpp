@@ -1,6 +1,7 @@
 #include "RallyRain.h"
 #include "RallyGame.h"
 #include "RallyMesh.h"
+#include "RallyNight.h"
 #include "RallyWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -17,7 +18,7 @@
 #include "Materials/MaterialParameterCollection.h"
 
 /// How bright the clouds are, in candela per square metre. A rainy day in a forest has about a tenth of the light of a dry one.
-static float CloudLight(bool bWinter) { return bWinter ? 4200 : 3500; }
+static float CloudLight(bool bWinter) { return (bWinter ? 4200 : 3500) * ARallyNight::Dim(); } // darker flakes and drops
 
 ARallyRain::ARallyRain() { PrimaryActorTick.bCanEverTick = false; RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root")); RootComponent->SetMobility(EComponentMobility::Movable); }
 

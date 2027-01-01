@@ -265,12 +265,11 @@ def lights():
         y = 2.40 - k * .245
         c = ((.95, .02, .01), (.95, .02, .01), (.95, .02, .01), (.95, .30, .01), (.03, .30, .10))[k]
         m.lathe([(.0, .100), (.075, .104), (.078, .100), (.02, .094)], 'z', (0, y, .050), 40, **BLACK_)
-        on = k < 3
         for q in range(37):
             ring = 0 if q == 0 else 1 if q < 7 else 2 if q < 19 else 3
             i = q - (0, 1, 7, 19)[ring]
             an = i / max(1, ring * 6) * 2 * math.pi
-            m.lathe([(0, .0088), (.004, .0088), (.007, .005), (.008, .001)], 'z', (math.cos(an) * ring * .026, y + math.sin(an) * ring * .026, .056), 10, col=c if on else tuple(np.array(c) * .10), mat=(.25, 0, GLOW if on else 0), e=0)
+            m.lathe([(0, .0088), (.004, .0088), (.007, .005), (.008, .001)], 'z', (math.cos(an) * ring * .026, y + math.sin(an) * ring * .026, .056), 10, col=c, mat=(.25, 0, GLOW), e=0)      # which of them shine is up to the game
     m.box((0, 2.78, 0), (.34, .19, .045), .012, **BLACK_)
     U, V = np.meshgrid(np.linspace(-.30, .30, 6), np.linspace(.145, -.145, 4))
     cloth(m, np.stack([U, 2.78 + V, 0 * U + .0462], -1), cell(16 + 7 * 512 + 16, 1648 + 50, 448, 200, 6, 4), 0, SHOW, out=A(0, 0, 1))

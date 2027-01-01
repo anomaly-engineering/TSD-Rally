@@ -209,7 +209,10 @@ void Car::Drivetrain(float dt, const Controls& c)
     Boost += (thr * Clampf((rpm - Spec.SpoolAt) / Spec.SpoolOver, 0, 1) - Boost) * dt * (thr > 0.3f ? Spec.SpoolRate : 2.2f);
     float ratio = shiftT > 0 ? 0 : Ratio(Gear), h = dt / 4, cap = Spec.Clutch * (1 - Clampf(c.Clutch * 1.15f, 0, 1)); if (c.Handbrake > 0.3f) cap *= 0.05f;
     // Anti-stall: slip the clutch when revs drop near idle.
-    cap *= Clampf((rpm - IdleRpm + 50) / (IdleRpm + 800), 0, 1);
+    // Getting away in first or reverse, it also waits for the revs the pedal asks for, or a turbo engine bogs down and the car only crawls. Gone at about 20 km/h.
+    const float away = ratio == 0 || Gear > 1 ? 0 : Clampf(1.6f - std::abs((Wh[0].W + Wh[1].W + Wh[2].W + Wh[3].W) / 4 * ratio) * 9.5493f / 1900, 0, 1), hold = 2200 * std::sqrt(thr) * away;
+    thr += away * (std::pow(thr, 0.6f) - thr);
+    cap *= Clampf((rpm - IdleRpm + 50 - hold) / (IdleRpm + 800), 0, 1);
     Wheel &fl = Wh[0], &fr = Wh[1], &rl = Wh[2], &rr = Wh[3]; const bool all = Driven == Axles::All, front = Driven == Axles::Front;
     Harm.Step(dt, thr, rpm / MaxRpm, SpeedMs); const float power = Harm.Power();
     for (int n = 0; n < 4; n++)
@@ -255,7 +258,7 @@ Controls AutoDriver::Drive(const Car& c, float pace, float& steer, float dt, dou
         int q = (int)std::min(c.S + i, st.N - 1.0); double k = std::abs(st.K[q]), here = st.LowRoad(q) == Surf::Snow && st.IceAt(q, 0) > 0.4 ? 0.27 : st.Mixed() ? Grip(q) : mu; if (pace > 1.18f && here > 0.6 && Rough(st, q)) here = st.Wet ? 0.55 * Stage::Soaked(Surf::Gravel) : 0.55;
         double vc = std::sqrt(here * 0.62 * 9.81 * pace * pace / std::max(k, 1e-4)); target = std::min(target, std::sqrt(vc * vc + 2 * std::min(mu, here) * 0.5 * 9.81 * std::max(0, i - 4)));
     }
-    target = std::min(target, cap); if (c.S > st.FinishS + 10) target = 0;
+    target = std::min(target, cap); if (c.S > st.FinishS + 10) { const double left = st.StopS() - c.S; target = cap < 1e8 && left > .3 ? std::min(target, std::sqrt(2 * 2.5 * left)) : 0; }      // timed stages end at the red board
     float e = (float)(target - v), ease = 1, slip = 0; bool snow = st.LowRoad(c.S) == Surf::Snow;
     if (snow) { for (auto& w : c.Wh) slip = std::max(slip, w.Rho); ease = Clampf(1.9f - 0.6f * slip, 0.15f, 1); }
     else if (c.Driven != Axles::All) { int i = c.Driven == Axles::Front ? 0 : 2; slip = std::max(c.Wh[i].Rho, c.Wh[i + 1].Rho); ease = Clampf(2.2f - slip, 0.1f, 1); }

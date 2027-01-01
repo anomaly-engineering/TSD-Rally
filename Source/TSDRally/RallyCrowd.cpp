@@ -81,7 +81,7 @@ bool ARallyCrowd::Outside(int N, double D) const
 bool ARallyCrowd::Fits(double X, double Z, int32 Type, const FBunch& B) const
 {
 	int N; double S, D; const double A = Away(X, Z, N, S, D); if (A < (Outside(N, D) ? LeastOut : Least) + .1) return false;
-	for (const double T : { St->StartS - 5, St->StartS - 14, St->FinishS - 5, St->FinishS + 50 }) if (FMath::Abs(S - T) < 3.4 && A < 9.5) return false;      // the tents of ARallyGate stand there
+	for (const double T : { St->StartS - 5, St->StartS - 14, St->FinishS - 5, St->StopS() - 2 }) if (FMath::Abs(S - T) < 3.4 && A < 9.5) return false;      // the tents of ARallyGate stand there
 	for (const FOne& P : B.People) { const double Need = (Types[Type].Room + Types[P.Type].Room) / 2; const double Q = FMath::Square(P.X - X) + FMath::Square(P.Z - Z); if (Q < Need * Need || (P.Type == Type && Q < 81)) return false; }      // nor does anybody have a twin close by
 	for (const FBunch& Q : Bunches) for (const FOne& P : Q.People) if (FMath::Square(P.X - X) + FMath::Square(P.Z - Z) < 4) return false;
 	bool bTree = false; St->TreesNear(X, Z, [&](const rally::Tree& T) { if (FMath::Square(T.X - X) + FMath::Square(T.Z - Z) < FMath::Square(.55 + .55 * T.Scale)) bTree = true; }); if (bTree) return false;
@@ -209,6 +209,12 @@ void ARallyCrowd::Show(std::shared_ptr<const rally::Stage> Stage, ARallyWorld& W
 	{
 		if (Total >= Want) break; if (I.S < S.StartS + 160 || I.S > S.FinishS - 160 || Taken.ContainsByPredicate([&](double T) { return FMath::Abs(T - I.S) < 190; })) continue;
 		const float Q = R.FRand(); const int32 Count = 4 + FMath::RoundToInt(11 * FMath::Pow(Q, 1.4f) * (I.Worth > 3 ? 1.f : .65f)); if (Group(I.S, I.Side, Count, 4 + Count * 1.15, I.Near, 3.2 + Count * .22, true) >= 3) Taken.Add(I.S);
+	}
+	// Two marshals in orange: one waves the cars off at the line, the other waits at the red board.
+	for (const auto& [Ms, Side, Out] : { TTuple<double, int32, double>(S.StartS + 1.2, 1, .9), TTuple<double, int32, double>(S.StopS() + 1.5, -1, 1.7) })
+	{
+		const int32 N = (int32)Ms; FBunch B; FOne P; const double D = Side * (S.HW[N] + Out); S.At(Ms, D, P.X, P.Z); P.Type = 7; P.Size = 1; P.Rnd = .31f; P.Y = Drawn(P.X, P.Z) - .012; double Tx, Tz; S.At(Ms - 9, 0, Tx, Tz); const FVector To = ToUE(Tx - P.X, 0, Tz - P.Z); P.Yaw = FMath::Atan2(To.Y, To.X);
+		P.Wear[0] = FLinearColor(.95f, .16f, .006f); P.Wear[1] = FLinearColor(.62f, .64f, .60f); P.Wear[2] = FLinearColor(.95f, .16f, .006f) * .8f; P.Wear[3] = FLinearColor(.95f, .16f, .006f); B.X = P.X; B.Z = P.Z; B.Reach = 0; B.People.Add(P); Bunches.Add(MoveTemp(B));
 	}
 	for (const FTape& L : Lines) Tape(Bunches[L.Bunch], L.Side, L.S0, L.S1, World);
 

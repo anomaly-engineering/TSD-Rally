@@ -65,6 +65,7 @@ struct SettingsData
     Shared<bool> Damage = true;                      // from the original game, kept for its file
     Shared<int> DamageLevel = 2;                     // 0 off, 1 looks only, 2 realistic
     Shared<int> Weather = 0;                         // 0 dry, 1 rain
+    Shared<int> Hour = 0;                            // 0 day, 1 dusk, 2 night
     Shared<bool> IntroSeen = false;                  // the film plays by itself only once
     Shared<int> Wheels = 0, Lamps = 0;               // finish of the wheels and colour of the headlights, 0 as the car came
     Shared<int> Credits = 0, StagesDone = 0;         // earned by finishing stages; they buy looks and nothing else

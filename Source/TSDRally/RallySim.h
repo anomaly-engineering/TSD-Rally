@@ -16,6 +16,8 @@
 #include <thread>
 
 enum class ERallyMode : uint8 { Menu, Run, Pause };
+/// Parts of a run. Roll: the car creeps up to the start line by itself. Count: it is held there while the lights count down.
+enum class ERallyLeg : uint8 { Drive, Roll, Count };
 
 /// Everything the picture needs of one moment. Copied under the lock, once a frame.
 struct FRallyView
@@ -25,6 +27,8 @@ struct FRallyView
 	struct FWheel { float Spin = 0, Steer = 0, C = 0, X = 0, Z = 0, W = 0, Rho = 0; bool Ground = false; rally::Surf On = rally::Surf::Gravel; } Wheels[4];
 	float HubY = 0, Radius = 0.3f, LapTime = 0; double Late = 0, Points = 0; bool Timed = false, Finished = false;
 	rally::Prize Won;                                // once Finished, on a timed stage
+	ERallyLeg Leg = ERallyLeg::Drive; float Count = 0, Gone = 1e9f; bool Stopped = false; double ToStop = 0;      // seconds to the start, and since; standing after the finish, and metres to the red board
+	std::vector<rally::Tsd::Pass> Passes;            // once Finished: every control
 	rally::Damage Harm;
 };
 
@@ -39,7 +43,7 @@ public:
 	void Stop();
 
 	void Load(int32 Map, int32 Seed = 0);
-	void Restart();
+	void Restart(bool bRoll = false);                // bRoll: from a little way back, up to the line; otherwise straight on the line with a short countdown
 	void Stray();                                   // for tests: throws the car off the road, onto its roof
 	double Where() { FScopeLock L(&Gate); return Car ? Car->S : 0; } double Aside() { FScopeLock L(&Gate); return Car ? Car->D : 0; }
 	/// Passes a key press on. False when it means nothing to the game.
@@ -67,9 +71,15 @@ public:
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
 	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
 	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
-	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop };
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward };
 	TArray<FRow> Rows() const;
 	int32 Row = 0; bool bQuit = false, bGarage = false, bShop = false, bHowTo = false;     // bHowTo: the player asks for the film
+	bool bStages = false, bDone = false;             // the page where the stage is chosen; the results after a stage, drawn while the car stands
+	int32 RowOf(int32 Do) const;                     // where the row with this button is, 0 if there is none
+	int32 NextId() const { return LoadAt > 0 ? NextMap : Map; }
+	/// What the chosen stage is like, for the stage page: a few numbers and a few sentences.
+	struct FBrief { TArray<TPair<FString, FString>> Facts; TArray<FString> Lines; }; FBrief Brief() const;
+	static const int32 MapOrder[rally::Stage::Maps]; static const TCHAR* const Hours[3];
 
 	/// Everything that can be given a key or a button. Id is the name in the settings file; Wheel the name of the binding, null if it cannot be on a wheel.
 	struct FAction { const char* Id; const TCHAR* Name; const char* Wheel; FKey Key; int32 Tab; const TCHAR* Hint; };
@@ -109,6 +119,9 @@ public:
 	TArray<int32> OwnedPaints() const;
 	bool Cheapest(int32& Shelf, int32& I) const;     // the cheapest thing that is not owned yet
 	void OpenShop(bool bOpen); FString ShopHelp() const;
+	class FRallyEvent* Event = nullptr;              // the rally weekend, if there is one; owned by ARallyGame
+	void Play(int32 Id, int32 Seed) { LoadAt = 0; bGarage = bShop = bStages = false; Load(Id, Seed); Row = 0; Mode = ERallyMode::Run; }      // builds this very road and starts on it
+	void Mend(const rally::Damage& D) { FScopeLock L(&Gate); if (!Car) return; const int32 Serial = Car->Harm.Serial; Car->Harm = D; Car->Harm.Serial = Serial + 1; }      // shows the car in this state
 	bool bPayAll = false; void KeepIn(const FString& File);      // for tests: pay auto-driven runs too, and save to a file of their own
 	static const int32 TypeOrder[5];                 // vehicle types in the order the garage shows them
 	static FString Clock(double T);
@@ -130,6 +143,9 @@ private:
 	std::unique_ptr<rally::Car> Car; std::unique_ptr<rally::Tsd> Score; rally::Prize Won; std::atomic<bool> bUnpaid{ false };
 	void Browse(int32 Shelf, int32 I); void Buy(int32 Shelf); void Save() { if (!Testing || bKeepTest) Cfg.Save(); } bool bKeepTest = false;
 	double RunTime = 0, LapTime = 0; bool Finished = false; float AutoSteer = 0, Stuck = 0;
+	ERallyLeg Leg = ERallyLeg::Drive; float Count = 0, Gone = 1e9f, Still = 0; bool bStopped = false, bTold = false; std::atomic<bool> bShowDone{ false };      // under Gate, but for the last
+	double LineS() const { return Stage->StartS - FMath::Abs(Car->Spec.WheelF) - 1.05; }      // with the nose just behind the line
+	void CountIn(float Seconds); void Hold(rally::Controls C, double Now);
 	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
 	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false; bool bVoiceTold = false;
 	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Maps];
