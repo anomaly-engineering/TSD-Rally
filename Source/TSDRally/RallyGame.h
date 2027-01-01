@@ -55,6 +55,8 @@ public:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shocks;     // between frame and arms, only on the buggy
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Arms;       // suspension arms, only seen on the buggy
 	UPROPERTY() TObjectPtr<UCameraComponent> Eye;
+	UPROPERTY() TObjectPtr<USceneComponent> Seat;    // carries the camera when a headset moves it
+	class URallyVr* Vr = nullptr;                    // the headset, if one is in use
 	UPROPERTY() TObjectPtr<URallySound> Sound;
 	int32 Kind = -1, Style = -1, Livery = -1, RimsOn = -1, LampsOn = -1;
 	float WheelX() const;
@@ -80,6 +82,9 @@ class ARallyPlayer : public APlayerController
 public:
 	virtual bool InputKey(const FInputKeyEventArgs& Args) override;
 	virtual void PlayerTick(float Dt) override;
+	virtual void UpdateForceFeedback(class IInputInterface* To, const int32 Id) override;      // shakes the game controller
+private:
+	float Squat[4] = {}, Big = 0, Fine = 0; double ShookAt = 0;
 };
 
 UCLASS()
@@ -88,6 +93,10 @@ class ARallyHud : public AHUD
 	GENERATED_BODY()
 public:
 	virtual void DrawHUD() override;
+	void DrawRect(FLinearColor C, float X, float Y, float W, float H);      // as AHUD's, but also right on the headset's board
+private:
+	void Paint(); bool bBoard = false;
+public:
 	virtual void NotifyHitBoxClick(FName Box) override;
 };
 
@@ -115,6 +124,7 @@ public:
 	float Wet = 0;                                   // how wet the ground is: 0 dry, 1 in the rain. Materials get it as Wet in MPC_Weather
 	UPROPERTY() TObjectPtr<ARallyCrowd> Crowd;
 	UPROPERTY() TObjectPtr<URallyCinema> Cinema;                    // plays the intro film
+	UPROPERTY() TObjectPtr<class URallyVr> Vr;                      // the VR headset
 	UPROPERTY() TObjectPtr<class URallyCurtain> Curtain;            // the loading screens
 	TSharedPtr<FRallyFilm> Film;                                    // makes it; empty in a normal game
 private:

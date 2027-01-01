@@ -1,5 +1,6 @@
 #include "RallyCinema.h"
 #include "RallyGame.h"
+#include "RallyVr.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -42,7 +43,7 @@ bool URallyCinema::Play(ARallyGame& Game)
 	bOn = true; bShown = bDone = false; Since = FPlatformTime::Seconds(); Ticks = Late = 0; Took = 0; Slow = Loud = 0; Held.Reset(); Sound->SetVolumeMultiplier(0); Told = 0; Sound->Start();
 	if (!Player->OpenFile(F)) { UE_LOG(LogRallyCinema, Warning, TEXT("The film cannot be opened")); Stop(); return false; }
 	// The stage behind it need not be drawn meanwhile.
-	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->bDisableWorldRendering = true; UE_LOG(LogRallyCinema, Display, TEXT("The film starts")); return true;
+	if (GEngine && GEngine->GameViewport && !Game.Vr->On()) GEngine->GameViewport->bDisableWorldRendering = true; UE_LOG(LogRallyCinema, Display, TEXT("The film starts")); return true;
 }
 
 void URallyCinema::Stop()

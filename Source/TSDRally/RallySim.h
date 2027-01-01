@@ -49,6 +49,10 @@ public:
 	/// Passes a key press on. False when it means nothing to the game.
 	bool Key(const FKey& K);
 	void SetKeys(const rally::KeyboardDriver::Keys& K);
+	void SetPad(const rally::PadSticks& P);           // the game controller's sticks, once a frame
+	std::atomic<bool> bPad{ false }, bPadDrives{ false };      // the controller was used last, so texts name its buttons; it steers the car
+	std::atomic<bool> bRecenter{ false };            // in a headset: what the player looks at now is straight ahead
+	float LookSide = 0;                              // right stick: looking left or right, -1 to 1
 	void SetFocused(bool On);
 	FRallyView View();
 	void Shift(int32 Dir);
@@ -84,6 +88,7 @@ public:
 	/// Everything that can be given a key or a button. Id is the name in the settings file; Wheel the name of the binding, null if it cannot be on a wheel.
 	struct FAction { const char* Id; const TCHAR* Name; const char* Wheel; FKey Key; int32 Tab; const TCHAR* Hint; };
 	static const TArray<FAction>& Actions();
+	static constexpr int32 Tabs = 6;
 	bool bControls = false; int32 Tab = 0, Col = 0;  // the controls page, its section, and the column: 0 keyboard, 1 wheel
 	int32 Listen = -1;                               // the action that waits for a key
 	FString Note;                                    // what the last change on the page did
@@ -94,6 +99,7 @@ public:
 	void Act(const std::string& Id);                 // does what the key or button is for
 	/// For filming (RallyFilm): from 0 on the simulation follows this clock instead of the real one; FilmDone says how far it has got. FilmPace: times the speed the auto-driver aims for.
 	std::atomic<double> FilmTime{ -1 }, FilmDone{ 0 }; std::atomic<float> FilmPace{ 1 };
+	bool Film() const { return FilmTime >= 0; }
 	float TestSteer = 0;                             // for checking pictures: turns the wheels without driving
 
 	void Rebuild();                                  // same road, other car or drivetrain
@@ -146,7 +152,7 @@ private:
 	ERallyLeg Leg = ERallyLeg::Drive; float Count = 0, Gone = 1e9f, Still = 0; bool bStopped = false, bTold = false; std::atomic<bool> bShowDone{ false };      // under Gate, but for the last
 	double LineS() const { return Stage->StartS - FMath::Abs(Car->Spec.WheelF) - 1.05; }      // with the nose just behind the line
 	void CountIn(float Seconds); void Hold(rally::Controls C, double Now);
-	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
+	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held; rally::PadDriver Pad; rally::PadSticks Sticks; int LeverAt = -99; bool Press(const FKey& K); bool PadKey(const FKey& K);
 	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false; bool bVoiceTold = false;
 	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Maps];
 	double RoadS = 0; float LostFor = 0, Elsewhere = 0; std::atomic<bool> bLost{ false };      // the first three under Gate

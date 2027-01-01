@@ -66,6 +66,9 @@ struct SettingsData
     Shared<int> DamageLevel = 2;                     // 0 off, 1 looks only, 2 realistic
     Shared<int> Weather = 0;                         // 0 dry, 1 rain
     Shared<int> Hour = 0;                            // 0 day, 1 dusk, 2 night
+    Shared<float> PadSteer = 1.0f, PadRumble = 0.6f; // game controller: how far the stick steers at speed, and how strongly it shakes
+    Shared<bool> Vr = false, VrLevel = false;       // look for a headset when the game starts; keep the horizon level in it
+    Shared<int> VrQuality = 0; Shared<float> VrSharp = 1.0f; // 0 simple to 2 as on the monitor; size of the picture against the headset's own
     Shared<bool> IntroSeen = false;                  // the film plays by itself only once
     Shared<int> Wheels = 0, Lamps = 0;               // finish of the wheels and colour of the headlights, 0 as the car came
     Shared<int> Credits = 0, StagesDone = 0;         // earned by finishing stages; they buy looks and nothing else

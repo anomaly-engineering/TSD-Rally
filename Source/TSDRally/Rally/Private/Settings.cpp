@@ -222,7 +222,7 @@ template <class S, class F> void Fields(S& s, F f)
     f("InvertLateralG", s.InvertLateralG); f("InvertLongitudinalG", s.InvertLongitudinalG); f("InvertSuspension", s.InvertSuspension); f("MirrorWorldX", s.MirrorWorldX);
     f("FfbGain", s.FfbGain); f("FfbInvert", s.FfbInvert); f("WheelDegrees", s.WheelDegrees); f("CarDegrees", s.CarDegrees);
     f("Volume", s.Volume); f("FovDegrees", s.FovDegrees); f("Car", s.Car); f("AutoGearbox", s.AutoGearbox); f("CoDriver", s.CoDriver);
-    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbMeasured", s.FfbChecked); f("Weather", s.Weather); f("Hour", s.Hour);
+    f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbMeasured", s.FfbChecked); f("Weather", s.Weather); f("Hour", s.Hour); f("PadSteer", s.PadSteer); f("PadRumble", s.PadRumble); f("Vr", s.Vr); f("VrLevel", s.VrLevel); f("VrQuality", s.VrQuality); f("VrSharp", s.VrSharp);
     f("IntroSeen", s.IntroSeen); f("Wheels", s.Wheels); f("Lamps", s.Lamps); f("Credits", s.Credits); f("StagesDone", s.StagesDone);
     f("OwnPaints", s.OwnPaints); f("OwnWheels", s.OwnWheels); f("OwnLamps", s.OwnLamps);
 }

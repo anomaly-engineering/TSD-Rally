@@ -67,6 +67,23 @@ private:
     float Steer = 0, Throttle = 0, Brake = 0;
 };
 
+/// The sticks and triggers of a game controller. Steer -1 to 1 straight from the stick, the triggers 0 to 1.
+struct PadSticks { float Steer = 0, Throttle = 0, Brake = 0; bool Handbrake = false; };
+/// Takes out the play in the middle of a stick.
+RALLYCORE_API float StickValue(float raw);
+
+/// Drives with a controller beside a wheel: whichever was used last steers.
+class RALLYCORE_API PadDriver
+{
+public:
+    /// gain: how far the stick steers at speed, 1 is normal.
+    void Apply(InputState& c, const PadSticks& p, float speedMs, float gain, float dt);
+    bool Driving() const { return On; }
+private:
+    float Steer = 0, WheelAt = 0;
+    bool On = false;
+};
+
 /// The part of a wheel that force feedback talks to.
 class ForceMotor
 {

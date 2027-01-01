@@ -18,6 +18,7 @@ public:
 	/// Asked once a frame while a new stage waits to be built. True once the picture has been seen, so that the work can begin behind it.
 	bool Ready(ARallyGame& Game);
 	void Built();
+	bool Full() const { return bFull && State != EState::Down; }
 	/// For tests: takes a picture of the whole screen when -RallyCurtainShots=name is given.
 	void Snap();
 	void Step(ARallyGame& Game);

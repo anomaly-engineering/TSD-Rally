@@ -138,11 +138,12 @@ void FRallySim::Shift(int32 Dir)
 }
 
 void FRallySim::SetKeys(const rally::KeyboardDriver::Keys& K) { FScopeLock L(&Gate); Held = K; }
+void FRallySim::SetPad(const rally::PadSticks& P) { if (P.Steer != 0 || P.Throttle > .1f || P.Brake > .1f) bPad = true; FScopeLock L(&Gate); Sticks = P; }
 void FRallySim::SetFocused(bool On) { if (Input) Input->SetFocused(On); if (!On && Mode == ERallyMode::Run && !AutoDrive) { Row = 0; Mode = ERallyMode::Pause; } }
 
 rally::Controls FRallySim::ReadControls(float Dt)
 {
-	rally::InputState I = Input->Get(); Keyboard.Apply(I, Held, Car->SpeedMs, Input->HasWheel(), Dt);
+	rally::InputState I = Input->Get(); Keyboard.Apply(I, Held, Car->SpeedMs, Input->HasWheel(), Dt); Pad.Apply(I, Sticks, Car->SpeedMs, Cfg.PadSteer, Dt); bPadDrives = Pad.Driving();
 	rally::Controls C; C.Steer = I.Steer; C.Throttle = I.Throttle; C.Brake = I.Brake; C.Clutch = I.Clutch; C.Handbrake = I.Handbrake; return C;
 }
 
@@ -176,11 +177,14 @@ void FRallySim::Run()
 		while (Done < Now)
 		{
 			Done += Dt; const bool bRun = Mode == ERallyMode::Run && !bHold && Input->SetupIndex() < 0; FScopeLock L(&Gate); if (!Car) continue;
+			const int Lever = Input->Lever(); const bool bMoved = Lever != LeverAt; LeverAt = Lever;
 			if (bRun)
 			{
 				auto Paddle = [&](int32 D) { if (Car->AutoBox) { if (D < 0 && Car->Gear <= 1 && FMath::Abs(Car->SpeedMs) < 4) Car->RequestGear(-1); else if (D > 0 && Car->Gear < 1) Car->RequestGear(1); } else if (D > 0) Car->ShiftUp(); else Car->ShiftDown(); };
 				for (int N = Input->TakeUp(); N > 0; N--) Paddle(1); for (int N = Input->TakeDown(); N > 0; N--) Paddle(-1);
-				const int Lever = Input->Lever(); if (Lever != rally::InputSystem::NoLever && Leg != ERallyLeg::Roll) Car->Lever(Lever);
+				// The shifter stands in some gear while a controller drives: it only counts again once it is moved, or the pedals are used.
+				const bool bParked = !bMoved && (bPadDrives || (bPad && Input->Get().Throttle < .1f));
+				if (Lever != rally::InputSystem::NoLever && Leg != ERallyLeg::Roll && !bParked) Car->Lever(Lever);
 				if (Leg != ERallyLeg::Drive) { Hold(ReadControls(Dt), Now); FfbRaw = Car->FfbRaw; FfbImpact = 0; SteerNow = Car->SteerPos; if (Done >= Now && TelOn && Tele->Due(Now)) { rally::TelemetryFrame F; FillTelemetry(F, false); Tele->Fill(F); Tele->Send(); } continue; }
 				rally::Controls C = AutoDrive ? rally::AutoDriver::Drive(*Car, Map == RStage::Lab ? 0.45f : rally::Tsd::Skill(Cfg.Level), AutoSteer, Dt, Score ? Score->Cap(Car->S) * FilmPace : 1e9) : ReadControls(Dt);
 				if (bStopped) { C.Throttle = 0; C.Brake = 1; }
@@ -237,7 +241,12 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 	auto Str = [](const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); };
 	if (bControls)
 	{
-		TArray<FRow> R; { FRow Q; Q.Name = TEXT("Section"); Q.Options = { TEXT("Driving"), TEXT("Shortcuts"), TEXT("Sound and view"), TEXT("Options") }; Q.Now = Tab; Q.Value = Q.Options[Tab]; R.Add(MoveTemp(Q)); }
+		TArray<FRow> R; { FRow Q; Q.Name = TEXT("Section"); Q.Options = { TEXT("Driving"), TEXT("Shortcuts"), TEXT("Sound and view"), TEXT("Options"), TEXT("Controller"), TEXT("VR") }; Q.Now = Tab; Q.Value = Q.Options[Tab]; R.Add(MoveTemp(Q)); }
+		if (Tab == 5)
+		{
+			auto Flip = [&R](const TCHAR* Name, bool bOn) { R.Add({ Name, bOn ? TEXT("On") : TEXT("Off") }); R.Last().Do = DoSwitch; R.Last().Now = bOn; }; Flip(TEXT("VR headset"), Cfg.Vr); Flip(TEXT("Steady horizon"), Cfg.VrLevel); static const TCHAR* const Looks[] = { TEXT("Fast"), TEXT("Balanced"), TEXT("Full") };
+			const int32 Q = FMath::Clamp((int32)Cfg.VrQuality, 0, 2); R.Add({ TEXT("VR graphics"), Looks[Q] }); R.Last().Fill = Q / 2.f; R.Add({ TEXT("VR sharpness"), FString::Printf(TEXT("%.0f%%"), Cfg.VrSharp * 100) }); R.Last().Fill = FMath::Clamp((float)Cfg.VrSharp - .5f, 0.f, 1.f);
+		}
 		const TArray<FAction>& All = Actions();
 		for (int32 I = 0; I < All.Num(); I++) if (All[I].Tab == Tab) { FRow Q; Q.Name = All[I].Name; Q.Act = I; Q.Value = All[I].Key.IsValid() ? KeyName(All[I].Id) : FString(); if (All[I].Wheel && Input) { Q.Wheel = Str(Input->Describe(All[I].Wheel)); if (Q.Wheel.IsEmpty()) Q.Wheel = TEXT("-"); else if (!FCStringAnsi::Strcmp(All[I].Wheel, "g1")) Q.Wheel = TEXT("Set"); } R.Add(MoveTemp(Q)); }
 		if (Tab == 0) { R.Add({ TEXT("Set up wheel and pedals step by step"), TEXT("") }); R.Last().Do = DoSetup; }
@@ -249,7 +258,12 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 			Bar(TEXT("Force feedback strength"), Pc(Cfg.FfbGain) + (bForce ? TEXT("") : TEXT(", off")), Cfg.FfbGain / 1.5f); Bar(TEXT("Wheel rotation"), FString::Printf(TEXT("%d\u00b0"), (int32)Cfg.WheelDegrees), (Cfg.WheelDegrees - 180) / 1260.f);
 			Bar(TEXT("Field of view"), FString::Printf(TEXT("%.0f\u00b0"), (float)Cfg.FovDegrees), (Cfg.FovDegrees - 20) / 70); Bar(TEXT("Game volume"), Pc(Cfg.Volume), Cfg.Volume); Bar(TEXT("Music volume"), Pc(Cfg.MusicVolume), Cfg.MusicVolume);
 		}
-		R.Add({ Tab == 3 ? TEXT("Reset options to defaults") : TEXT("Reset controls to defaults"), TEXT("") }); R.Last().Do = DoReset;
+		if (Tab == 4)
+		{
+			auto Bar = [&R](const TCHAR* Name, float V, float Fill) { R.Add({ Name, V > .005f ? FString::Printf(TEXT("%.0f%%"), V * 100) : FString(TEXT("Off")) }); R.Last().Fill = FMath::Clamp(Fill, 0.f, 1.f); };
+			Bar(TEXT("Steering at speed"), Cfg.PadSteer, Cfg.PadSteer - .5f); Bar(TEXT("Vibration"), Cfg.PadRumble, Cfg.PadRumble);
+		}
+		R.Add({ Tab >= 3 ? TEXT("Reset options to defaults") : TEXT("Reset controls to defaults"), TEXT("") }); R.Last().Do = DoReset;
 		R.Add({ TEXT("Back"), TEXT("") }); return R;
 	}
 	if (bShop && bGarage && Mode == ERallyMode::Menu)
@@ -321,7 +335,7 @@ void FRallySim::Press()
 	{
 		const TArray<FRow> R = Rows(); if (!R.IsValidIndex(Row)) return; if (Row == R.Num() - 1) { OpenControls(false); return; } if (R[Row].Act >= 0) { Begin(R[Row].Act); return; }
 		if (R[Row].Do == DoSetup) { Note.Reset(); Input->StartSetup(); return; }
-		if (R[Row].Do == DoReset) { if (SureReset++ == 0) { Note = Tab == 3 ? TEXT("Press Enter again to reset: strength 30%, rotation 540, view 48, volumes 50%.") : TEXT("Press Enter again to reset. Your wheel, pedals and gears stay set up."); return; } ResetDefaults(); return; }
+		if (R[Row].Do == DoReset) { if (SureReset++ == 0) { Note = Tab == 5 ? TEXT("Press Enter again to reset: VR off, fast graphics, 100% sharpness.") : Tab == 4 ? TEXT("Press Enter again to reset: steering 100%, vibration 60%.") : Tab == 3 ? TEXT("Press Enter again to reset: strength 30%, rotation 540, view 48, volumes 50%.") : TEXT("Press Enter again to reset. Your wheel, pedals and gears stay set up."); return; } ResetDefaults(); return; }
 		Turn(1); return;
 	}
 	auto Go = [this] { if (LoadAt > 0) { LoadAt = 0; Load(NextMap, NextSeed); } bStages = false; Mode = ERallyMode::Run; Row = 0; if (Input->HasWheel() && !Input->ForceOn()) Say(FString::Printf(TEXT("Force feedback is off. %s turns it on"), *KeyName("ffb"))); };
@@ -441,7 +455,9 @@ const TArray<FRallySim::FAction>& FRallySim::Actions()
 		{ "computer", TEXT("Rally computer on or off"), "computer", EKeys::O, 1, TEXT("Shows how early or late you are.") }, { "radio", TEXT("Radio on or off"), "radio", EKeys::J, 1, TEXT("") }, { "station", TEXT("Next radio station"), "station", EKeys::L, 1, TEXT("") }, { "track", TEXT("Next track"), "track", EKeys::I, 1, TEXT("") },
 		{ "autodrive", TEXT("Auto-drive"), "autodrive", EKeys::K, 1, TEXT("The car drives itself.") }, { "telemetry", TEXT("Telemetry on or off"), "telemetry", EKeys::T, 1, TEXT("What SimHub receives.") }, { "setup", TEXT("Step-by-step wheel setup"), nullptr, EKeys::B, 1, TEXT("Works in the menus and when paused.") },
 		{ "ffbdown", TEXT("Force feedback weaker"), "ffbdown", EKeys::LeftBracket, 2, TEXT("") }, { "ffbup", TEXT("Force feedback stronger"), "ffbup", EKeys::RightBracket, 2, TEXT("") }, { "voldown", TEXT("Game quieter"), "voldown", EKeys::Hyphen, 2, TEXT("") }, { "volup", TEXT("Game louder"), "volup", EKeys::Equals, 2, TEXT("") },
-		{ "musicdown", TEXT("Music quieter"), "musicdown", EKeys::Nine, 2, TEXT("") }, { "musicup", TEXT("Music louder"), "musicup", EKeys::Zero, 2, TEXT("") }, { "fovdown", TEXT("Narrower view"), "fovdown", EKeys::Comma, 2, TEXT("") }, { "fovup", TEXT("Wider view"), "fovup", EKeys::Period, 2, TEXT("") } };
+		{ "musicdown", TEXT("Music quieter"), "musicdown", EKeys::Nine, 2, TEXT("") }, { "musicup", TEXT("Music louder"), "musicup", EKeys::Zero, 2, TEXT("") }, { "fovdown", TEXT("Narrower view"), "fovdown", EKeys::Comma, 2, TEXT("") }, { "fovup", TEXT("Wider view"), "fovup", EKeys::Period, 2, TEXT("") },
+		{ "recenter", TEXT("Centre the headset view"), "recenter", EKeys::V, 5, TEXT("Sit straight, look ahead and press it.") }, { "menuup", TEXT("Menu: up"), "menuup", FKey(), 5, TEXT("For a wheel button. The shift paddles move up and down too.") }, { "menudown", TEXT("Menu: down"), "menudown", FKey(), 5, TEXT("For a wheel button. The shift paddles move up and down too.") },
+		{ "menuleft", TEXT("Menu: left"), "menuleft", FKey(), 5, TEXT("For a wheel button.") }, { "menuright", TEXT("Menu: right"), "menuright", FKey(), 5, TEXT("For a wheel button.") }, { "menuselect", TEXT("Menu: select"), "menuselect", FKey(), 5, TEXT("For a wheel button.") }, { "menuback", TEXT("Menu: back"), "menuback", FKey(), 5, TEXT("For a wheel button. Pauses on the road.") } };
 	return All;
 }
 
@@ -449,6 +465,7 @@ static int32 ActionAt(const char* Id) { const TArray<FRallySim::FAction>& All = 
 FKey FRallySim::KeyOf(const char* Id) const { const int32 I = ActionAt(Id); return KeyNow.IsValidIndex(I) ? KeyNow[I] : FKey(); }
 FString FRallySim::KeyName(const char* Id) const
 {
+	if (bPad && !bControls) for (const auto& Q : { TPair<const char*, const TCHAR*>{ "reset", TEXT("X") }, { "camera", TEXT("Y") }, { "station", TEXT("D-pad up") }, { "track", TEXT("D-pad right") } }) if (!FCStringAnsi::Strcmp(Q.Key, Id)) return Q.Value;
 	const FKey K = KeyOf(Id); if (!K.IsValid()) return TEXT("-"); if (K == EKeys::Left) return TEXT("Left arrow"); if (K == EKeys::Right) return TEXT("Right arrow"); if (K == EKeys::Up) return TEXT("Up arrow"); if (K == EKeys::Down) return TEXT("Down arrow");
 	return K.GetDisplayName(false).ToString();
 }
@@ -479,6 +496,8 @@ void FRallySim::Begin(int32 A)
 void FRallySim::ResetDefaults()
 {
 	SureReset = 0;
+	if (Tab == 5) { const rally::SettingsData D; Cfg.Vr = D.Vr; Cfg.VrLevel = D.VrLevel; Cfg.VrQuality = D.VrQuality; Cfg.VrSharp = D.VrSharp; if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
+	if (Tab == 4) { const rally::SettingsData D; Cfg.PadSteer = D.PadSteer; Cfg.PadRumble = D.PadRumble; if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
 	if (Tab == 3) { const rally::SettingsData D; Cfg.FfbGain = D.FfbGain; Cfg.WheelDegrees = D.WheelDegrees; Cfg.FovDegrees = D.FovDegrees; Cfg.Volume = D.Volume; Cfg.MusicVolume = D.MusicVolume; if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
 	// Every key as it came, and no shortcuts on the wheel. What it takes to drive stays: there is no default for somebody's wheel and pedals.
 	for (int32 I = 0; I < KeyNow.Num(); I++) KeyNow[I] = Actions()[I].Key; for (const FAction& Q : Actions()) if (Q.Wheel && Q.Tab != 0) Input->Clear(Q.Wheel); KeepKeys(); Note = TEXT("The controls are back to their defaults.");
@@ -491,6 +510,12 @@ void FRallySim::ClearCell()
 void FRallySim::OpenControls(bool bOpen) { bControls = bOpen; Listen = -1; SureReset = 0; Note.Reset(); Row = bOpen ? 0 : Mode == ERallyMode::Pause ? 3 : RowOf(DoControls); if (bOpen) Tab = Col = 0; }
 void FRallySim::Adjust(int32 InRow, int32 Dir)
 {
+	if (Tab == 4) { if (InRow == 1) Cfg.PadSteer = FMath::Clamp(Cfg.PadSteer + Dir * .1f, .5f, 1.5f); if (InRow == 2) Cfg.PadRumble = FMath::Clamp(Cfg.PadRumble + Dir * .1f, 0.f, 1.f); if (!Testing) Cfg.Save(); return; }
+	if (Tab == 5)
+	{
+		if (InRow == 1) { Cfg.Vr = !Cfg.Vr; Note = Cfg.Vr ? TEXT("Start your headset's software, then start the game again.") : TEXT("The game runs on the monitor the next time it starts."); } if (InRow == 2) Cfg.VrLevel = !Cfg.VrLevel;
+		if (InRow == 3) Cfg.VrQuality = FMath::Clamp((int32)Cfg.VrQuality + Dir, 0, 2); if (InRow == 4) Cfg.VrSharp = FMath::Clamp(Cfg.VrSharp + Dir * .1f, .5f, 1.5f); if (!Testing) Cfg.Save(); return;
+	}
 	if (Tab != 3) return;
 	switch (InRow)
 	{
@@ -513,7 +538,9 @@ FString FRallySim::ControlHelp() const
 		return T + (T.IsEmpty() ? TEXT("") : TEXT("  ")) + TEXT("Enter changes it, Delete clears it.");
 	}
 	if (Row == 0) return TEXT("Left and Right change the section.");
-	if (R[Row].Do == DoReset) return Tab == 3 ? TEXT("Strength, rotation, view and volumes as they were at first.") : TEXT("All keys as they were at first, and no shortcuts on the wheel."); if (R[Row].Do == DoSetup) return TEXT("Move each control when asked. Backspace skips one.");
+	if (R[Row].Do == DoReset) return Tab == 5 ? TEXT("These options as they were at first. Buttons stay.") : Tab == 4 ? TEXT("Steering and vibration as they were at first.") : Tab == 3 ? TEXT("Strength, rotation, view and volumes as they were at first.") : TEXT("All keys as they were at first, and no shortcuts on the wheel."); if (R[Row].Do == DoSetup) return TEXT("Move each control when asked. Backspace skips one.");
+	if (Tab == 5) return Row == 1 ? TEXT("Looks for a headset when the game starts. Wheel, pedals and controller work as always.") : Row == 2 ? TEXT("The view stays level while the car pitches and rolls. Easier on the stomach.") : Row == 3 ? TEXT("Turn this down first if the picture in the headset stutters.") : Row == 4 ? TEXT("Lower is faster, higher is clearer.") : TEXT("");
+	if (Tab == 4) return Row == 1 ? TEXT("How far the stick turns the wheels when the car is fast. Lower is calmer.") : Row == 2 ? TEXT("Bumps, sliding tyres and crashes, felt in the controller.") : TEXT("");
 	if (Tab == 3) switch (Row) { case 1: { const std::string T = Input ? Input->ForceStatus() : ""; return T == "off" ? FString(TEXT("The game remembers this. Hands off the wheel for a moment when you turn it on.")) : FString(TEXT("Now: ")) + UTF8_TO_TCHAR(T.c_str()) + TEXT("."); } case 2: return TEXT("Start low and turn it up. Strong forces can hurt your hands."); case 3: return TEXT("Set this to the same as in your wheel's own software."); case 4: return TEXT("How wide the picture from the car is."); default: break; }
 	return TEXT("");
 }
@@ -524,7 +551,7 @@ void FRallySim::Turn(int32 Dir)
 	if (const int32 C = bMain ? RowOf(DoControls) : 0; bMain && Row >= C) { Row = Row == C ? C + 1 : C; return; }      // these two stand side by side
 	if (bControls)
 	{
-		const TArray<FRow> R = Rows(); if (!R.IsValidIndex(Row)) return; SureReset = 0; Note.Reset(); if (Row == 0) Tab = (Tab + Dir + 4) % 4;
+		const TArray<FRow> R = Rows(); if (!R.IsValidIndex(Row)) return; SureReset = 0; Note.Reset(); if (Row == 0) Tab = (Tab + Dir + Tabs) % Tabs;
 		else if (R[Row].Act >= 0) { const FAction& Q = Actions()[R[Row].Act]; Col = !Q.Key.IsValid() ? 1 : !Q.Wheel ? 0 : Dir > 0 ? 1 : 0; } else Adjust(Row, Dir); return;
 	}
 	if (bDone && Mode == ERallyMode::Pause) { const int32 N = Rows().Num(); Row = (Row + Dir + N) % N; return; }
@@ -554,7 +581,13 @@ void FRallySim::Poll()
 		const std::string Was = ForceSaid; if (ForceSaid.starts_with("checking") && FPlatformTime::Seconds() - ToastAt > 1) Say(TEXT("Hands off the wheel: it turns a little each way"));
 		if (const std::string T = Input->ForceStatus(); T != ForceSaid) { ForceSaid = T; if (T.starts_with("checking")) Say(TEXT("Hands off the wheel: it turns a little each way")); else if (T == "on" && Was.starts_with("checking")) Say(TEXT("Wheel checked. Force feedback is on")); else if (T.starts_with("off, ")) Say(FString::Printf(TEXT("No force: the wheel did not turn freely. Let go and press %s"), *KeyName("ffb"))); UE_LOG(LogRallySim, Display, TEXT("Force feedback: %s, strength %.0f%%; %s"), UTF8_TO_TCHAR(T.c_str()), Cfg.FfbGain * 100, UTF8_TO_TCHAR(Input->MotorNote().c_str())); }
 		if (const std::string F = Input->TakeForceReport(); !F.empty()) { UE_LOG(LogRallySim, Display, TEXT("Wheel: %s"), UTF8_TO_TCHAR(F.c_str())); if (Input->ForceRefused()) Say(TEXT("The wheel refuses force feedback. Is another program using it?")); }
-		for (const std::string& P : Input->TakePresses()) if (!bControls) Act(P);
+		for (const std::string& P : Input->TakePresses())
+		{
+			// The menus by wheel button, so that nobody needs to find the keyboard with a headset on.
+			static const TPair<const char*, FKey> Does[] = { { "menuup", EKeys::Up }, { "menudown", EKeys::Down }, { "menuleft", EKeys::Left }, { "menuright", EKeys::Right }, { "menuselect", EKeys::Enter }, { "menuback", EKeys::Escape }, { "up", EKeys::Up }, { "down", EKeys::Down } };
+			const bool bMenus = Mode != ERallyMode::Run; const FKey* K = nullptr; for (const auto& Q : Does) if (P == Q.Key && (bMenus || P == "menuselect" || P == "menuback")) K = &Q.Value;
+			if (K) Press(*K); else if (!bControls && !P.starts_with("menu")) Act(P); else if (P == "recenter") Act(P);
+		}
 		const bool bSetup = Input->SetupIndex() >= 0; if (bSetupWas && !bSetup && bControls)
 		{
 			Note.Reset(); for (const std::string& L : Input->TakeLost()) for (const FAction& Q : Actions()) if (Q.Wheel && L == Q.Wheel) { Note += FString::Printf(TEXT("\"%s\" had that control and now has none. "), Q.Name); break; }
@@ -573,6 +606,7 @@ void FRallySim::Poll()
 
 void FRallySim::Act(const std::string& Id)
 {
+	if (Id == "recenter") { bRecenter = true; return; }
 	if (!Car || !Input || Input->SetupIndex() >= 0) return; auto Keep = [this] { if (!Testing) Cfg.Save(); };
 	if (Event && Event->Act(Id)) return;
 	if (bDone && Mode == ERallyMode::Pause && (Id == "pause" || Id == "reset")) { if (Id == "pause") { Row = RowOf(DoMenu); Press(); } return; }
@@ -597,8 +631,33 @@ void FRallySim::Act(const std::string& Id)
 	else if (Id == "setup") { if (Mode != ERallyMode::Run) Input->StartSetup(); else Say(TEXT("Pause first with Esc")); }
 }
 
-bool FRallySim::Key(const FKey& K)
+bool FRallySim::Key(const FKey& K) { if (K.IsGamepadKey()) return PadKey(K); bPad = false; return Press(K); }
+
+/// A controller's buttons. In the menus they stand for the keys that do the same; on the road they have their own work.
+bool FRallySim::PadKey(const FKey& K)
 {
+	if (Testing) { const TArray<FRow> R = Rows(); UE_LOG(LogRallySim, Display, TEXT("Controller %s: mode %d, row %d %s"), *K.ToString(), (int32)Mode.load(), Row, R.IsValidIndex(Row) ? *R[Row].Name : TEXT("")); }
+	bPad = true; if (K == EKeys::Gamepad_RightThumbstick) { bRecenter = true; return true; } const bool bSetup = Input && Input->SetupIndex() >= 0;
+	if (bSetup || Mode != ERallyMode::Run)
+	{
+		static const TPair<FKey, FKey> Same[] = { { EKeys::Gamepad_DPad_Up, EKeys::Up }, { EKeys::Gamepad_DPad_Down, EKeys::Down }, { EKeys::Gamepad_DPad_Left, EKeys::Left }, { EKeys::Gamepad_DPad_Right, EKeys::Right }, { EKeys::Gamepad_LeftStick_Up, EKeys::Up }, { EKeys::Gamepad_LeftStick_Down, EKeys::Down }, { EKeys::Gamepad_LeftStick_Left, EKeys::Left }, { EKeys::Gamepad_LeftStick_Right, EKeys::Right },
+			{ EKeys::Gamepad_FaceButton_Bottom, EKeys::Enter }, { EKeys::Gamepad_FaceButton_Right, EKeys::Escape } };
+		for (const auto& Q : Same) if (Q.Key == K) return Press(Q.Value);
+		if (K == EKeys::Gamepad_FaceButton_Left) return Press(bSetup ? EKeys::BackSpace : EKeys::Delete);
+		if (K == EKeys::Gamepad_Special_Right) return Press(Mode == ERallyMode::Pause ? EKeys::Escape : EKeys::Enter);
+		if (const int32 Dir = K == EKeys::Gamepad_LeftShoulder ? -1 : K == EKeys::Gamepad_RightShoulder ? 1 : 0; Dir && !bSetup) { if (bControls) { Listen = -1; Row = 0; Turn(Dir); } else if (Event) Event->Key(Dir < 0 ? EKeys::PageUp : EKeys::PageDown); return true; }
+		return true;
+	}
+	if (K == EKeys::Gamepad_Special_Right) { Act("pause"); return true; }
+	if (K == EKeys::Gamepad_FaceButton_Bottom) { bool bEnter; { FScopeLock L(&Gate); bEnter = Leg == ERallyLeg::Roll || Finished; } return bEnter ? Press(EKeys::Enter) : false; }      // otherwise the handbrake, read once a frame
+	static const TPair<FKey, const char*> Does[] = { { EKeys::Gamepad_RightShoulder, "up" }, { EKeys::Gamepad_LeftShoulder, "down" }, { EKeys::Gamepad_FaceButton_Top, "camera" }, { EKeys::Gamepad_FaceButton_Left, "reset" }, { EKeys::Gamepad_Special_Left, "computer" },
+		{ EKeys::Gamepad_DPad_Up, "station" }, { EKeys::Gamepad_DPad_Right, "track" }, { EKeys::Gamepad_DPad_Left, "radio" }, { EKeys::Gamepad_DPad_Down, "codriver" } };
+	for (const auto& Q : Does) if (Q.Key == K) { Act(Q.Value); return true; } return false;
+}
+
+bool FRallySim::Press(const FKey& K)
+{
+	if (Testing) UE_LOG(LogRallySim, Display, TEXT("Press %s at row %d"), *K.ToString(), Row);
 	if (Input && Input->SetupIndex() >= 0) { if (K == EKeys::BackSpace) Input->SkipStep(); if (K == EKeys::Escape) Input->CancelSetup(); return true; }
 	if (Event && Event->Key(K)) return true;
 	if (bControls)

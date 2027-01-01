@@ -1,6 +1,7 @@
 #include "RallyCurtain.h"
 #include "RallyGame.h"
 #include "RallySim.h"
+#include "RallyVr.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
@@ -66,17 +67,17 @@ void URallyCurtain::Over(UCanvas& C, const ARallyGame& Game) { if (bFull && Stat
 void URallyCurtain::Paint(UCanvas& C, const ARallyGame& Game, float A)
 {
 	const float W = C.ClipX, H = C.ClipY, U = H / 1080, Side = FMath::Max(0.f, (W - H * 16 / 9) / 2); const FRallySim& Sim = *Game.Sim;
-	auto Box = [&](float X, float Y, float Wd, float Ht, FLinearColor Col) { Col.A *= A; FCanvasTileItem I(FVector2D(X, Y), GWhiteTexture, FVector2D(Wd, Ht), Col); I.BlendMode = SE_BLEND_Translucent; C.DrawItem(I); };
+	auto Box = [&](float X, float Y, float Wd, float Ht, FLinearColor Col) { Col.A *= A; FCanvasTileItem I(FVector2D(X, Y), GWhiteTexture, FVector2D(Wd, Ht), Col); I.BlendMode = GRallyBlend; C.DrawItem(I); };
 	if (UTexture2D* T = Pictures.IsValidIndex(Picture) ? Pictures[Picture].Get() : nullptr; T && T->GetResource())
 	{
 		// Fills the screen: a narrower screen shows the middle of the picture.
 		const float Pa = (float)T->GetSizeX() / T->GetSizeY(), Sa = W / H; const FVector2D Part = Sa < Pa ? FVector2D(Sa / Pa, 1) : FVector2D(1, Pa / Sa), From = (FVector2D(1, 1) - Part) / 2;
-		FCanvasTileItem I(FVector2D::ZeroVector, T->GetResource(), FVector2D(W, H), From, From + Part, FLinearColor(1, 1, 1, A)); I.BlendMode = SE_BLEND_Translucent; C.DrawItem(I);
+		FCanvasTileItem I(FVector2D::ZeroVector, T->GetResource(), FVector2D(W, H), From, From + Part, FLinearColor(1, 1, 1, A)); I.BlendMode = GRallyBlend; C.DrawItem(I);
 	}
 	else Box(0, 0, W, H, FLinearColor(.006f, .009f, .014f));
 	static TSharedPtr<const FCompositeFont> Faces[3]; static TStrongObjectPtr<UFont> Carrier; if (!Carrier) { Carrier.Reset(NewObject<UFont>()); Carrier->FontCacheType = EFontCacheType::Runtime; const TCHAR* F[] = { TEXT("Medium"), TEXT("SemiBold"), TEXT("BoldItalic") }; for (int32 I = 0; I < 3; I++) Faces[I] = MakeShared<FStandaloneCompositeFont>(NAME_None, FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Rally/Fonts/BarlowCondensed-") + F[I] + TEXT(".ttf")), EFontHinting::Default, EFontLoadingPolicy::LazyLoad); }
 	auto Text = [&](const FString& T, float X, float Y, float Size, FLinearColor Col, int32 Face, float Align = 0) { const FSlateFontInfo L(Faces[Face], FMath::Max(6.f, FMath::RoundToFloat(Size * U * .75f))); Col.A *= A; const float Wd = (float)FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T, L).X; FCanvasTextItem I(FVector2D(FMath::RoundToFloat(X - Wd * Align), FMath::RoundToFloat(Y)), FText::FromString(T), L, Col); I.Font = Carrier.Get(); I.BlendMode = SE_BLEND_Translucent; I.EnableShadow(FLinearColor(0, 0, 0, .45f * A), FVector2D(2 * U, 2 * U)); C.DrawItem(I); return Wd; };
-	auto Slab = [&](float X, float Y, float Wd, float Ht, FLinearColor Col) { Col.A *= A; const float K = Ht * .22f; for (int32 I = 0; I < 2; I++) { FCanvasTriangleItem T(FVector2D(X + K, Y), I ? FVector2D(X + Wd, Y + Ht) : FVector2D(X + Wd + K, Y), I ? FVector2D(X, Y + Ht) : FVector2D(X + Wd, Y + Ht), GWhiteTexture); T.SetColor(Col); T.BlendMode = SE_BLEND_Translucent; C.DrawItem(T); } };
+	auto Slab = [&](float X, float Y, float Wd, float Ht, FLinearColor Col) { Col.A *= A; const float K = Ht * .22f; for (int32 I = 0; I < 2; I++) { FCanvasTriangleItem T(FVector2D(X + K, Y), I ? FVector2D(X + Wd, Y + Ht) : FVector2D(X + Wd + K, Y), I ? FVector2D(X, Y + Ht) : FVector2D(X + Wd, Y + Ht), GWhiteTexture); T.SetColor(Col); T.BlendMode = GRallyBlend; C.DrawItem(T); } };
 	const FLinearColor White(1, 1, 1, .97f), Soft(.80f, .83f, .87f, .95f), Amber(1, .47f, .05f); const float Beat = (float)FMath::Fmod(FPlatformTime::Seconds() * 1.6, 1.0) * 5;
 	auto Busy = [&](float Right, float Y, const TCHAR* What) { const float Bw = 20 * U, Step = 30 * U; for (int32 I = 0; I < 5; I++) { const float D = FMath::Fmod(Beat - I + 5, 5.f); Slab(Right - (5 - I) * Step, Y, Bw, 26 * U, FLinearColor(Amber.R, Amber.G, Amber.B, .25f + .75f * FMath::Clamp(1 - D / 3, 0.f, 1.f))); } Text(What, Right - 5 * Step - 18 * U, Y - 6 * U, 30, Soft, 1, 1); };
 	const TCHAR* What = State == EState::Up ? TEXT("Building the stage") : TEXT("Getting ready");

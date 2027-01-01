@@ -55,5 +55,15 @@ int main(int argc, char** argv)
         Settings u; u.FromJson("{\"FfbGain\": 0.85}"); Report(!u.FfbOn && !u.FfbChecked, "an older settings file does not switch it on"); s.FfbOn = true; u.FromJson(s.ToJson()); Report(u.FfbOn && u.FfbChecked && std::fabs(u.FfbGain - 0.85f) < 1e-5f, "on, direction and strength come back from the file");
         Rig r; r.S.FfbChecked = true; r.In.StartOne("throttle"); r.Pedal(3); Report(r.S.FfbChecked, "setting up a pedal keeps the direction"); r.In.StartOne("steer"); r.Run(20); r.In.TestPads()[0].Axis[0] = 45000; r.Run(20); Report(!r.S.FfbChecked, "a new wheel has to be measured again");
     }
+    {
+        // The game controller.
+        Report(StickValue(0.1f) == 0 && StickValue(-0.1f) == 0 && StickValue(1) == 1 && StickValue(-1) == -1 && StickValue(NAN) == 0 && StickValue(0.5f) > 0.3f, "play in the middle of the stick, full at the end");
+        PadDriver d; InputState c; PadSticks p; auto run = [&](float wheel, float speed, float secs) { for (int i = 0; i < (int)(secs * 1000); i++) { c = {}; c.Steer = wheel; d.Apply(c, p, speed, 1, 0.001f); } };
+        run(0.3f, 0, 1); Report(!d.Driving() && c.Steer == 0.3f, "an untouched controller leaves the wheel alone");
+        p.Steer = 1; run(0.3f, 0, 0.1f); Report(c.Steer > 0.4f && c.Steer < 0.5f, "the stick turns the wheels quickly but not at once"); run(0.3f, 0, 1); Report(std::fabs(c.Steer - 1) < 1e-4f, "full lock when standing"); run(0.3f, 30, 1); Report(c.Steer > 0.5f && c.Steer < 0.7f, "less lock at speed");
+        p.Steer = 0; run(0.3f, 30, 1); Report(d.Driving() && c.Steer == 0, "letting go of the stick goes straight, whatever the wheel does"); run(0.5f, 30, 0.5f); Report(!d.Driving() && c.Steer == 0.5f, "turning the real wheel takes over again");
+        p.Throttle = 0.6f; p.Brake = 0.3f; p.Handbrake = true; run(0, 10, 0.1f); Report(std::fabs(c.Throttle - 0.6f) < 1e-5f && std::fabs(c.Brake - 0.3f) < 1e-5f && c.Handbrake == 1, "triggers and handbrake");
+        Settings s; s.PadSteer = 0.8f; s.PadRumble = 0; Settings u; Report(u.FromJson(s.ToJson()) && std::fabs(u.PadSteer - 0.8f) < 1e-5f && u.PadRumble == 0, "its settings come back from the file");
+    }
     std::printf("%s\n", Failures ? "SOME CHECKS FAILED" : "all checks passed"); return Failures != 0;
 }

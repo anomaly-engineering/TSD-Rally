@@ -76,6 +76,19 @@ void KeyboardDriver::Apply(InputState& c, const Keys& k, float speedMs, bool has
     c.Throttle = std::max(c.Throttle, Throttle); c.Brake = std::max(c.Brake, Brake); if (k.Space) c.Handbrake = 1;
 }
 
+float StickValue(float raw) { const float a = std::fabs(raw); return std::isfinite(raw) && a > 0.12f ? std::min(1.0f, (a - 0.12f) / 0.86f) * (raw < 0 ? -1.0f : 1.0f) : 0.0f; }
+
+void PadDriver::Apply(InputState& c, const PadSticks& p, float speedMs, float gain, float dt)
+{
+    const bool used = p.Steer != 0 || p.Throttle > 0.05f || p.Brake > 0.05f || p.Handbrake;
+    if (used) { On = true; WheelAt = c.Steer; } else if (On && std::fabs(c.Steer - WheelAt) > 0.04f) On = false;      // the real wheel was turned
+    if (!On) { Steer = 0; return; }
+    // Fine near the middle, and less lock at speed: a thumb moves a stick far quicker than hands turn a wheel.
+    const float a = std::min(1.0f, std::fabs(p.Steer)), lim = std::min(1.0f, gain / (1 + std::max(0.0f, speedMs) * 0.022f)), want = std::pow(a, 1.6f) * lim * (p.Steer < 0 ? -1.0f : 1.0f), step = dt * (std::fabs(want) < std::fabs(Steer) ? 7.0f : 4.5f);
+    Steer += Clampf(want - Steer, -step, step); c.Steer = Steer;
+    c.Throttle = std::max(c.Throttle, Clampf(p.Throttle, 0, 1)); c.Brake = std::max(c.Brake, Clampf(p.Brake, 0, 1)); if (p.Handbrake) c.Handbrake = 1;
+}
+
 // ---- force feedback decisions ---------------------------------------------
 bool ForceControl::Step(const Tick& t, ForceMotor* wheel, Settings& cfg)
 {
