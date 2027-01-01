@@ -40,12 +40,20 @@ float PedalValue(int axis, int rest, int full)
 float WheelForce(float f, float steer, float gain, float ramp)
 {
     if (std::fabs(steer) > 1) f -= (steer - (float)Signd(steer)) * 8;
-    return Clampf(f, -1, 1) * gain * ramp;
+    return Clampf(Clampf(f, -1, 1) * gain, -1, 1) * ramp;      // gain may be above 1
 }
 
 int ForceUnits(float f) { return std::isfinite(f) ? (int)(Clampf(f, -1, 1) * 10000) : 0; }
 
 float DrivingForce(float ffbRaw, float impact, double seconds) { return ffbRaw + impact * 0.25f * std::sin((float)seconds * 190); }
+
+float ForceFeel::Run(float raw, float impact, float steer, double seconds)
+{
+    if (!std::isfinite(raw) || !std::isfinite(impact) || !std::isfinite(steer)) return 0;
+    const float dt = Then < 0 ? 0.001f : Clampf((float)(seconds - Then), 0, 0.05f); if (Then < 0) { Slow = raw; Last = steer; } Then = seconds;
+    if (dt > 0) { Slow += (raw - Slow) * (1 - std::exp(-dt / 0.06f)); Speed += ((steer - Last) / dt - Speed) * (1 - std::exp(-dt / 0.012f)); Last = steer; }
+    return std::tanh(Body * Slow) + Bumps * (raw - Slow) + impact * Shake * std::sin((float)seconds * 190) - Damp * Clampf(Speed, -4, 4);
+}
 
 float WheelFollow::Run(std::optional<float> want, float steer, float feel, float dt)
 {
@@ -81,12 +89,27 @@ bool ForceControl::Step(const Tick& t, ForceMotor* wheel, Settings& cfg)
     }
     if (Phase == 1)
     {
-        if (!t.Focused || !t.Want) { Motor->Set(0); Phase = 0; return true; }
-        int64_t since = t.Now - T0; if (since < 1200) { X0 = t.Steer; return true; }
-        float moved = t.Steer - X0; bool hit = std::fabs(moved) > 0.012f;
-        if (!hit && since < 2200) { Motor->Set(0.12f * std::min(1.0f, (float)(since - 1200) / 600.0f)); return true; }
-        Motor->Set(0); if (hit) { cfg.FfbInvert = moved < 0; cfg.FfbChecked = true; cfg.Save(); }
-        Status = hit ? "on" : "on (direction not confirmed)"; Ramp = 0; Phase = 2;
+        if (!t.Focused || !t.Want) { Motor->Set(0); Phase = 0; Back = false; Status = "off"; return true; }
+        // A push one way and then the other. Only a wheel that answers both, in opposite directions, tells which way it turns: a hand on it does not.
+        // With the wrong direction every force would push away from the middle, so without an answer there is no force at all.
+        const int64_t since = t.Now - T0; const float moved = t.Steer - X0; const bool hit = std::fabs(moved) > 0.012f;
+        auto push = [&](float way) { Motor->Set(way * (since < 1900 ? 0.12f * std::min(1.0f, (float)(since - 1200) / 600.0f) : 0.12f + 0.10f * std::min(1.0f, (float)(since - 1900) / 900.0f))); };
+        auto end = [&](bool ok)
+        {
+            Motor->Set(0); char b[96]; std::snprintf(b, sizeof b, "pushed +: %.3f, pushed -: %.3f", First, moved); Motor->Note = b; Back = false;
+            if (!ok) { Phase = 0; Status = "off, direction not found"; return false; }
+            cfg.FfbInvert = First < 0; cfg.FfbChecked = true; cfg.Save(); Status = "on"; Ramp = 0; Phase = 2; return true;
+        };
+        if (!Back)
+        {
+            if (since < 1200) { X0 = t.Steer; return true; }
+            if (!hit && since < 3000) { push(1); return true; }
+            First = moved; if (!hit) return end(false);
+            Motor->Set(0); Back = true; X0 = t.Steer; T0 = t.Now; return true;
+        }
+        if (since < 1200) { X0 = t.Steer; return true; }        // let it come to rest
+        if (!hit && since < 3000) { push(-1); return true; }
+        if (!end(hit && moved * First < 0)) return false;
     }
     if (Phase == 2)
     {
@@ -141,10 +164,20 @@ struct Device : ForceMotor
         DIDATAFORMAT f = { sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), DIDF_ABSAXIS, sizeof(Raw), (DWORD)n, o }; Dev->SetDataFormat(&f);
     }
 
+    static bool Ours(HWND w) { DWORD id = 0; return w && IsWindow(w) && GetWindowThreadProcessId(w, &id) && id == GetCurrentProcessId(); }
+    static HWND Own(HWND given)
+    {
+        if (HWND top = GetForegroundWindow(); Ours(top)) return GetAncestor(top, GA_ROOT);
+        if (Ours(given)) return GetAncestor(given, GA_ROOT);
+        HWND found = nullptr; EnumWindows([](HWND w, LPARAM p) -> BOOL { if (!Ours(w) || !IsWindowVisible(w) || GetWindow(w, GW_OWNER)) return TRUE; *(HWND*)p = w; return FALSE; }, (LPARAM)&found); return found;
+    }
+
     HRESULT Share(bool exclusive)
     {
+        // The motor is only ours with a window of our own, and the one the game gave at its start may be missing or gone by now.
+        if (exclusive) if (HWND own = Own(Window)) Window = own;
         Dev->Unacquire(); HRESULT hr = Dev->SetCooperativeLevel(Window, exclusive ? DISCL_EXCLUSIVE | (Background ? DISCL_BACKGROUND : DISCL_FOREGROUND) : DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
-        Exclusive = exclusive; Dev->Acquire(); return hr;
+        Exclusive = exclusive && SUCCEEDED(hr); const HRESULT got = Dev->Acquire(); return FAILED(hr) ? hr : got;
     }
 
     bool Read(Raw& r)
@@ -166,17 +199,34 @@ struct Device : ForceMotor
     bool Open(std::string& error) override
     {
         if (Effect) return true;
-        Share(true);
+        char from[100]; std::snprintf(from, sizeof from, "window %p%s", (void*)Window, !Window ? " (none)" : !Ours(Window) ? " (gone)" : ""); const HRESULT taken = Share(true);
         DIPROPDWORD centre = {}; centre.diph.dwSize = sizeof centre; centre.diph.dwHeaderSize = sizeof centre.diph; centre.diph.dwHow = DIPH_DEVICE; centre.dwData = DIPROPAUTOCENTER_OFF;
         // The wheel keeps the overall level the last program gave it, so another game can leave it turned down. Ours is the strength in the settings.
         DIPROPDWORD level = centre, was = centre; level.dwData = DI_FFNOMINALMAX; was.dwData = 0; Dev->Unacquire(); const HRESULT got = Dev->GetProperty(DIPROP_FFGAIN, &was.diph), set = Dev->SetProperty(DIPROP_FFGAIN, &level.diph);
-        Dev->SetProperty(DIPROP_AUTOCENTER, &centre.diph); Dev->Acquire(); Note = "overall level of the wheel was " + (SUCCEEDED(got) ? std::to_string(was.dwData / 100) + "%" : Hex("unreadable", got)) + (SUCCEEDED(set) ? ", now 100%" : ", " + Hex("could not be set", set));
+        Dev->SetProperty(DIPROP_AUTOCENTER, &centre.diph); Dev->Acquire(); Note = "overall level of the wheel was " + (SUCCEEDED(got) ? std::to_string(was.dwData / 100) + "%" : Hex("unreadable", got)) + (SUCCEEDED(set) ? ", now 100%" : ", " + Hex("could not be set", set)) + "; " + from + ", used " + std::to_string((unsigned long long)Window) + ", " + Hex("taken over", taken);
         Params p(0); IDirectInputEffect* e = nullptr; HRESULT hr = Dev->CreateEffect(ConstantForce, &p.E, &e, nullptr);
         if (FAILED(hr) || !e) { error = Hex("effect", hr); return false; }
         Effect = e; Effect->Start(1, 0); return true;
     }
 
-    void Set(float force) override { if (!Effect) return; Params p(ForceUnits(force)); Effect->SetParameters(&p.E, DIEP_TYPESPECIFICPARAMS | DIEP_START); }
+    /// Only the strength is sent. The effect is started once and again after the wheel was lost: a start with every update makes the base begin its
+    /// own smoothing anew each time, hundreds of times a second, and then hardly any force is left.
+    void Set(float force) override
+    {
+        if (!Effect) return; Params p(ForceUnits(force)); const HRESULT hr = Effect->SetParameters(&p.E, DIEP_TYPESPECIFICPARAMS);
+        Sent++; Sum += std::fabs(force); Most = std::max(Most, std::fabs(force)); const bool lost = FAILED(hr) || hr == DI_DOWNLOADSKIPPED; if (lost) { Failed++; LastBad = hr; }
+        if (!lost && ++Since < 100) return;
+        Since = 0; DWORD state = 0; if (!lost && SUCCEEDED(Effect->GetEffectStatus(&state)) && (state & DIEGES_PLAYING)) return;
+        if (lost) { const ULONGLONG now = GetTickCount64(); if (now < Retry) return; Retry = now + 50; }      // in the background this goes on for a while
+        Starts++; if (FAILED(Effect->Start(1, 0)) && Ours(GetForegroundWindow())) { LastShare = Share(true); Effect->Start(1, 0); }      // refused although we are in front: take it over again
+    }
+    int Since = 0; ULONGLONG Retry = 0; HRESULT LastShare = 0;
+    std::string Report() override
+    {
+        if (!Sent) return {}; char b[200]; std::snprintf(b, sizeof b, "%d updates, force %.0f%% on average and %.0f%% at most, %d refused (last 0x%08X), started again %d times, take-over 0x%08X", Sent, 100 * Sum / Sent, 100 * Most, Failed, (unsigned)LastBad, Starts, (unsigned)LastShare);
+        Deaf = Failed > Sent / 2; Sent = Failed = Starts = 0; Sum = Most = 0; LastBad = 0; return b;
+    }
+    int Sent = 0, Failed = 0, Starts = 0; float Sum = 0, Most = 0; HRESULT LastBad = 0;
 
     ~Device() override
     {
@@ -200,9 +250,9 @@ struct InputSystem::Impl
     InputOptions Opt;
     HWND Window = nullptr;
     std::thread Worker;
-    std::atomic<bool> Stop{false}, Focused{true}, FfbOn{false}, FfbKnown{false}; std::string MotorNote;
+    std::atomic<bool> Stop{false}, Focused{true}, FfbOn{false}, FfbKnown{false}; std::string MotorNote, ForceReport;
     std::atomic<int> Gear{NoLever}, UpEdges{0}, DownEdges{0}, Step{-1};
-    std::atomic<float> Level{0}, ForceNow{0};
+    std::atomic<float> Level{0}, ForceNow{0}; std::atomic<bool> ForceRefused{false};
 
     mutable std::mutex StateGate;                       // State, Error, Status
     InputState State;
@@ -243,7 +293,8 @@ struct InputSystem::Impl
         if (b->Kind == 2) return p->Pov[b->Index] == (uint32_t)b->Pov ? 1.0f : 0.0f;
         if (std::strcmp(key, "steer") == 0) return SteerValue(p->Axis[b->Index], b->Full, cfg.WheelDegrees, cfg.CarDegrees);
         if (!p->Live[b->Index]) return 0;               // Windows reports half travel until a pedal first moves
-        return PedalValue(p->Axis[b->Index], b->Rest, b->Full);
+        const float v = PedalValue(p->Axis[b->Index], b->Rest, b->Full); if (std::strcmp(key, "throttle") != 0) return v;
+        return std::max(0.0f, (v - 0.08f) / 0.92f);     // a pedal does not always come all the way back, and a throttle a few per cent open takes the engine braking away
     }
 
     static BOOL CALLBACK OnDevice(const DIDEVICEINSTANCEW* d, void* list) { static_cast<std::vector<DIDEVICEINSTANCEW>*>(list)->push_back(*d); return DIENUM_CONTINUE; }
@@ -276,7 +327,7 @@ struct InputSystem::Impl
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));       // the makers' force feedback drivers are COM objects
         timeBeginPeriod(1); IDirectInput8W* di = Init(); ForceControl control; control.Source = Opt.ForceSource; control.Follow = Opt.FollowSource;
-        LARGE_INTEGER freq, start, t; QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&start); double last = 0; std::vector<std::pair<std::string, bool>> held; bool wasUp = false, wasDown = false; std::vector<Raw> raw(Devices.size()); std::vector<char> ok(Devices.size());
+        LARGE_INTEGER freq, start, t; QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&start); double last = 0; std::vector<std::pair<std::string, bool>> held; bool wasUp = false, wasDown = false; int64_t nextReport = 15000; std::vector<Raw> raw(Devices.size()); std::vector<char> ok(Devices.size());
         while (di && !Stop)
         {
             Sleep(2); QueryPerformanceCounter(&t); double sec = (double)(t.QuadPart - start.QuadPart) / (double)freq.QuadPart; float dt = (float)(sec - last); last = sec; int64_t now = (int64_t)(sec * 1000);
@@ -312,6 +363,7 @@ struct InputSystem::Impl
 
             ForceControl::Tick tick; tick.Now = now; tick.Dt = dt; tick.Steer = steer; tick.Want = Opt.AllowForce && FfbOn && wheelBound && Step < 0; tick.Focused = Focused; tick.Known = FfbKnown;
             if (!control.Step(tick, wheel >= 0 ? Devices[(size_t)wheel].get() : nullptr, Cfg)) FfbOn = false;
+            if (now >= nextReport) { nextReport = now + 15000; if (wheel >= 0) if (std::string r = Devices[(size_t)wheel]->Report(); !r.empty()) { ForceRefused = Focused && Devices[(size_t)wheel]->Deaf; std::lock_guard<std::mutex> l(StateGate); ForceReport = r; } }
             ForceNow = control.Force; { std::lock_guard<std::mutex> l(StateGate); if (Status != control.Status) { Status = control.Status; if (wheel >= 0) MotorNote = Devices[(size_t)wheel]->Note; } }
         }
         Devices.clear(); if (di) di->Release();
@@ -451,6 +503,8 @@ std::string InputSystem::LastError() const { std::lock_guard<std::mutex> l(Me->S
 void InputSystem::SetFocused(bool on) { Me->Focused = on; }
 void InputSystem::SetForceOn(bool on, bool known) { Me->FfbKnown = known; Me->FfbOn = on; }
 std::string InputSystem::MotorNote() const { std::lock_guard<std::mutex> l(Me->StateGate); return Me->MotorNote; }
+bool InputSystem::ForceRefused() const { return Me->ForceRefused; }
+std::string InputSystem::TakeForceReport() { std::lock_guard<std::mutex> l(Me->StateGate); return std::exchange(Me->ForceReport, {}); }
 bool InputSystem::ForceOn() const { return Me->FfbOn; }
 std::string InputSystem::ForceStatus() const { std::lock_guard<std::mutex> l(Me->StateGate); return Me->Status; }
 float InputSystem::Force() const { return Me->ForceNow; }

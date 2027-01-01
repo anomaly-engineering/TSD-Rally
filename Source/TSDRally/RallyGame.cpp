@@ -486,7 +486,7 @@ void ARallyHud::DrawHUD()
 			}
 			TextM(FString::Printf(TEXT("Enter: menu and a new stage      %s: drive this one again"), *S.KeyName("restart")), W / 2, Y + Ph + 30 * U, 27, White, .5f);
 		}
-		if (S.Mode == ERallyMode::Pause && (!G->Posing() || FParse::Param(FCommandLine::Get(), TEXT("RallyShowPause")))) { DrawRect(FLinearColor(0, 0, 0, .35f), 0, 0, W, H); Shade(FMath::Min(W, 1100 * U), .85f); Head(TEXT("PAUSED"), 90 * U, 230 * U); const TArray<FRallySim::FRow> R = S.Rows(); static const int32 Ics[] = { IcPlay, IcAgain, IcWheel, IcHome, IcQuit }; for (int32 I = 0; I < R.Num(); I++) Item(I, Ics[FMath::Min(I, 4)], R[I].Name, TEXT(""), 90 * U, (372 + I * 78) * U, 520 * U, 68 * U, false); Keys(90 * U, TEXT("Select"), TEXT("Carry on")); }
+		if (S.Mode == ERallyMode::Pause && (!G->Posing() || FParse::Param(FCommandLine::Get(), TEXT("RallyShowPause")))) { DrawRect(FLinearColor(0, 0, 0, .35f), 0, 0, W, H); Shade(FMath::Min(W, 1100 * U), .85f); Head(TEXT("PAUSED"), 90 * U, 230 * U); const TArray<FRallySim::FRow> R = S.Rows(); static const int32 Ics[] = { IcPlay, IcPin, IcAgain, IcWheel, IcHome, IcQuit }; for (int32 I = 0; I < R.Num(); I++) Item(I, Ics[FMath::Min(I, 5)], R[I].Name, TEXT(""), 90 * U, (372 + I * 78) * U, 520 * U, 68 * U, false); Keys(90 * U, TEXT("Select"), TEXT("Carry on")); }
 	}
 	if (S.Input && S.Input->SetupIndex() >= 0)
 	{
@@ -591,7 +591,7 @@ void ARallyGame::Tick(float Dt)
 	static TArray<FString> Keys; static float KeyWait = -4; static bool bRead = false; if (!bRead) { bRead = true; FString K; int32 P; if (FParse::Value(FCommandLine::Get(), TEXT("RallyTest="), P) && FParse::Value(FCommandLine::Get(), TEXT("RallyKeys="), K, false)) K.ParseIntoArray(Keys, TEXT(",")); }
 	if (Keys.Num() && (KeyWait += Dt) > .7f)
 	{
-		KeyWait = 0; const FString K = Keys[0]; Keys.RemoveAt(0); if (K == TEXT("Quit")) { FPlatformMisc::RequestExit(false); return; } if (K == TEXT("Shot")) { Curtain->Snap(); return; } TArray<FString> Both; K.ParseIntoArray(Both, TEXT("+")); for (const FString& One : Both) Sim->Key(FKey(*One)); const TArray<FRallySim::FRow> R = Sim->Rows();
+		KeyWait = 0; const FString K = Keys[0]; Keys.RemoveAt(0); if (K == TEXT("Quit")) { FPlatformMisc::RequestExit(false); return; } if (K == TEXT("Shot")) { Curtain->Snap(); UE_LOG(LogRallyGame, Display, TEXT("At %.1f m, %.1f m aside, mode %d, says <%s>"), Sim->Where(), Sim->Aside(), (int32)Sim->Mode.load(), *Sim->Toast); return; } if (K == TEXT("Wait")) return; if (K == TEXT("Stray")) { Sim->Stray(); return; } TArray<FString> Both; K.ParseIntoArray(Both, TEXT("+")); for (const FString& One : Both) Sim->Key(FKey(*One)); const TArray<FRallySim::FRow> R = Sim->Rows();
 		UE_LOG(LogRallyGame, Display, TEXT("Key %s: mode %d, garage %d, controls %d.%d.%d, row %s = %s, note <%s>, car %d%d%d drive %d auto %d, meshes %d"), *K, (int32)Sim->Mode.load(), Sim->bGarage, Sim->bControls, Sim->Tab, Sim->Listen, R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Name : TEXT("?"), R.IsValidIndex(Sim->Row) ? *R[Sim->Row].Value : TEXT("?"), *Sim->Note, (int32)Sim->Cfg.Car, (int32)Sim->Cfg.Style, (int32)Sim->Cfg.Livery, (int32)Sim->Cfg.Drive, (int32)Sim->Cfg.AutoGearbox, Car->Shell[0]->GetStaticMesh() != nullptr);
 	}
 	// The engine keeps tree shadows it drew while the fine detail was still loading, as big squares. So draw them all afresh for a while after a stage appears

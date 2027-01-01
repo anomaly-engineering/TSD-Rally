@@ -12,6 +12,7 @@ New to this kind of rally? Watch `Content/Rally/Film/TSD Rally - How to play.mp4
 - `Import` – the files the content was imported from
 - `Tools` – scripts that build the cars, import everything and package the game
 - `Tests` – tests
+- `Dashboard` – a dashboard for MOZA displays with the next turns
 
 Large files are stored with Git LFS, so install Git LFS before cloning.
 

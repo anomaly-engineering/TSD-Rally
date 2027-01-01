@@ -71,7 +71,8 @@ float Car::EngineTorque(float rpm) const
     return 0;
 }
 /// Pumping and friction with the throttle shut, on top of the light drag it always has. Grows with revs, gone at idle.
-float Car::EngBrake() const { return Spec.EngBrake * (22 + 0.095f * EngW) * Clampf((Rpm() - Spec.IdleRpm - 150) / 900, 0, 1); }
+/// Stronger for a driver who picks the gears: the automatic keeps the revs up by itself, a person often lifts in a higher gear.
+float Car::EngBrake() const { return Spec.EngBrake * (AutoBox ? 22 + 0.095f * EngW : 46 + 0.105f * EngW) * Clampf((Rpm() - Spec.IdleRpm - 150) / (AutoBox ? 900 : 500), 0, 1); }
 float Car::Ratio(int g) const { return g == 0 ? 0 : g < 0 ? -Spec.Reverse * Spec.Final : Spec.Ratios[g - 1] * Spec.Final; }
 
 void Car::Step(float dt, const Controls& c)
@@ -83,13 +84,14 @@ void Car::Step(float dt, const Controls& c)
     for (int i = 0; i < 4; i++)
     {
         const Damage::Corner& bent = Harm.Corners[i]; const bool hurt = Harm.Drives(); const float flat = hurt ? bent.Flat : 0, Radius = Spec.Radius - 0.045f * flat;
-        Wheel& w = Wh[i]; w.Steer = (w.Front ? Clampf(c.Steer, -1, 1) * MaxLock : 0) + (hurt ? bent.Toe : 0);
+        Wheel& w = Wh[i]; w.Steer = (w.Front ? LockAt(Clampf(c.Steer, -1, 1)) : 0) + (hurt ? bent.Toe : 0);
         Vec3 rh = Right * w.X + Up * (Spec.HubY0 + w.C) - Fwd * w.Z;
         double hx = Px + rh.X, hz = Pz + rh.Z, hy = Py + rh.Y, g0 = St.Height(hx, hz, w.Ct); const double e = 0.12;
-        double gx = (St.Height(hx + e, hz, skip) - St.Height(hx - e, hz, skip)) / (2 * e), gz = (St.Height(hx, hz + e, skip) - St.Height(hx, hz - e, skip)) / (2 * e);
+        const double h1 = St.Height(hx + e, hz, skip), h2 = St.Height(hx - e, hz, skip), h3 = St.Height(hx, hz + e, skip), h4 = St.Height(hx, hz - e, skip), gx = (h1 - h2) / (2 * e), gz = (h3 - h4) / (2 * e);
+        g0 += 0.5 * ((h1 + h2 + h3 + h4) / 4 - g0);              // a tyre rests on a patch and not on a point, so it rolls over small stones instead of hopping
         Vec3 n = Normalize(Vec3((float)-gx, 1, (float)-gz)); float pen = (float)(g0 + Radius - hy) * n.Y; w.Ground = pen > 0;
         float penV = Clampf((pen - w.PrevPen) / dt, -4, 4); w.PrevPen = pen;
-        w.Fz = pen > 0 ? Clampf(215000 * pen + (pen > 0.055f ? 500000 * (pen - 0.055f) : 0) + 420 * penV, 0, 45000) : 0;
+        w.Fz = pen > 0 ? Clampf(190000 * pen + (pen > 0.055f ? 500000 * (pen - 0.055f) : 0) + 420 * penV, 0, 45000) : 0;
         if (pen > 0.16f) Py += pen - 0.16;
         anyGround |= w.Ground;
 
@@ -113,7 +115,7 @@ void Car::Step(float dt, const Controls& c)
         if (rho > 6) { w.Sx *= 6 / rho; w.Sy *= 6 / rho; nx *= 6 / rho; ny *= 6 / rho; rho = 6; }
         w.Rho = w.Ground ? rho : 0;
         float curve = rho < 1 ? rho * (1.5f - 0.5f * rho * rho) : w.Ct.Slide + (1 - w.Ct.Slide) * std::exp(-(rho - 1) * 0.9f);
-        float rear = w.Ct.Type == Surf::Gravel ? 0.965f : w.Ct.Type == Surf::Grass ? 1.03f : w.Ct.Type == Surf::Tarmac ? 1.02f : 1.01f;
+        float rear = w.Ct.Type == Surf::Gravel ? 0.98f : w.Ct.Type == Surf::Grass ? 1.03f : w.Ct.Type == Surf::Tarmac ? 1.06f : 1.01f;
         float mu = w.Ct.Mu * (w.Front ? 1 : rear) * Clampf(1 - 0.06f * (w.Fz / 3500 - 1), 0.6f, 1.08f) * (1 - 0.42f * flat), lim = mu * w.Fz;
         float m = rho > 1e-5f ? lim * curve / rho : lim * 1.5f, slow = 1 / (1 + av * 0.6f);
         float fx = m * nx + 700 * slow * Clampf(vsx, -1, 1), fy = m * ny + 1400 * slow * Clampf(vsy, -1, 1);
@@ -167,7 +169,7 @@ void Car::Step(float dt, const Controls& c)
         });
     }
 
-    float sp = V.Length(); F -= V * (Spec.Drag * Harm.Drag() * sp); Fs -= Up * (Spec.Down * Harm.Down() * sp * sp);
+    float sp = V.Length(); if (anyGround) T -= Up * (0.3f * Inertia.Y * Dot(Wv, Up)); F -= V * (Spec.Drag * Harm.Drag() * sp); Fs -= Up * (Spec.Down * Harm.Down() * sp * sp);
     Vec3 acc = F / Mt + Fs / Ms, net = acc - Vec3(0, G, 0); Acc = Acc * 0.5f + net * 0.5f; V += net * dt;
     Quat iq = Q.Conj(); Vec3 tb = iq.Turn(T), wb = iq.Turn(Wv), ab = (tb - Cross(wb, wb * Inertia)) / Inertia; wb += ab * dt; Alpha = Q.Turn(ab); Wv = Q.Turn(wb);
     float wl = Wv.Length(); if (wl > 12) Wv *= 12 / wl;
@@ -240,12 +242,12 @@ Controls AutoDriver::Drive(const Car& c, float pace, float& steer, float dt, dou
     if (pace > 1.185f && c.Driven == Axles::Front) pace *= 0.95f;      // pulled by its front wheels a car cannot be steered out of trouble with the throttle, so leave more in hand
     const Stage& st = c.St; double v = std::max(c.SpeedMs, 0.0f), look = 5 + v * 0.55; auto bendAt = [&](double s) { return (double)st.K[(int)Clampd(s, 0, st.N - 1)]; };
     int n = (int)std::min(c.S + look, st.N - 1.0); double dx = st.X[n] - c.Px, dz = st.Z[n] - c.Pz, lx = dx * c.Right.X + dz * c.Right.Z, lz = dx * c.Fwd.X + dz * c.Fwd.Z;
-    double want = std::atan2(2 * (c.Spec.WheelR - c.Spec.WheelF) * lx, lx * lx + lz * lz) * 1.15 / Car::MaxLock;
+    double want = std::atan2(2 * (c.Spec.WheelR - c.Spec.WheelF) * lx, lx * lx + lz * lz) * 1.15;
     // countersteer from body slip
-    double side = std::atan2((double)Dot(c.V, c.Right), std::max(3.0, v)), yaw = -Dot(c.Wv, c.Up); want += (side * 0.55 - (yaw - v * bendAt(c.S + 2)) * 0.10) / Car::MaxLock;
+    double side = std::atan2((double)Dot(c.V, c.Right), std::max(3.0, v)), yaw = -Dot(c.Wv, c.Up); want += (side * 0.55 - (yaw - v * bendAt(c.S + 2)) * 0.10);
     // At speed a car slides a few degrees through every bend, which is not a skid to catch; and small errors carry it wide, so hold the middle of the road.
-    double quick = Clampd((v - 23) / 8, 0, 1); if (quick > 0) want += quick * (0.55 * 0.0035 * bendAt(c.S + 0.2 * v) * v * v - 0.0055 * Clampd(c.D, -3, 3)) / Car::MaxLock;
-    steer += (float)Clampd(want - steer, -5 * dt, 5 * dt); steer = Clampf(steer, -1, 1);
+    double quick = Clampd((v - 23) / 8, 0, 1); if (quick > 0) want += quick * (0.55 * 0.0035 * bendAt(c.S + 0.2 * v) * v * v - 0.0055 * Clampd(c.D, -3, 3));
+    want = Car::SteerFor(Clampd(want, -0.8, 0.8)); steer += (float)Clampd(want - steer, -5 * dt, 5 * dt); steer = Clampf(steer, -1, 1);
     auto Grip = [&st](double s) { return st.GripAt(s); };
     double mu = Grip(c.S), target = std::min(49.0, 46.0 * pace); if (st.Mixed() && st.IceAt(c.S, 0) > 0.4) mu = 0.27;
     for (int i = 0; i < 150; i += 3)

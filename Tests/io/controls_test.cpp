@@ -46,8 +46,12 @@ int main(int argc, char** argv)
         for (int i = 0; i < 2000; i++) { t.Now = i * 2; t.Dt = 0.002f; c.Step(t, &m, s); if (i == 50) early = std::fabs(m.Sent); }
         Report(c.Status == "on" && early < 0.05f && std::fabs(m.Sent + 0.425f) < 0.002f && s.FfbInvert, "remembered force feedback fades in at its full strength");
         t.Focused = false; for (int i = 0; i < 5; i++) c.Step(t, &m, s); Report(m.Sent == 0, "no force while another window is in front"); t.Focused = true; t.Want = false; c.Step(t, &m, s); Report(m.Sent == 0 && c.Status == "off", "switching it off");
-        t.Known = false; t.Want = true; t.Steer = 0; m.Most = 0; for (int i = 0; i < 1000; i++) { t.Now += 2; if (i > 700) t.Steer = 0.03f; c.Step(t, &m, s); if (i == 699) Report(m.Most <= 0.12f && !s.FfbChecked, "switched on by hand: only the small nudge at first"); }
-        Report(s.FfbChecked && !s.FfbInvert, "the measured direction is remembered");
+        t.Known = false; t.Want = true; t.Steer = 0; m.Most = 0; for (int i = 0; i < 700; i++) { t.Now += 2; c.Step(t, &m, s); } Report(m.Most <= 0.12f && !s.FfbChecked, "switched on by hand: only the small nudge at first");
+    auto check = [](float way, float hand, bool& on) { Settings q; q.ReadOnly = true; q.FfbInvert = way > 0; FakeMotor w; ForceControl k; k.Source = [] { return 0.5f; }; ForceControl::Tick u; u.Want = true; bool go = true; w.Most = 0; float most = 0;
+        for (int i = 0; i < 5000 && go && k.Status != "on"; i++) { u.Now += 2; u.Dt = 0.002f; u.Steer += (std::fabs(w.Sent) > 0.08f ? w.Sent * way * 0.002f : 0) + hand * 0.002f; go = k.Step(u, &w, q); most = std::max(most, std::fabs(w.Sent)); }
+        on = go && k.Status == "on" && q.FfbChecked && most <= 0.221f; return (bool)q.FfbInvert; };
+    bool on = false; bool inv = check(1, 0, on); Report(on && !inv, "the measured direction is remembered"); inv = check(-1, 0, on); Report(on && inv, "a wheel that takes the force the other way round");
+    check(0, 0, on); Report(!on, "no force on a wheel that did not move"); check(0, 0.05f, on); Report(!on, "no force when only a hand turned it"); s.FfbChecked = true;
         Settings u; u.FromJson("{\"FfbGain\": 0.85}"); Report(!u.FfbOn && !u.FfbChecked, "an older settings file does not switch it on"); s.FfbOn = true; u.FromJson(s.ToJson()); Report(u.FfbOn && u.FfbChecked && std::fabs(u.FfbGain - 0.85f) < 1e-5f, "on, direction and strength come back from the file");
         Rig r; r.S.FfbChecked = true; r.In.StartOne("throttle"); r.Pedal(3); Report(r.S.FfbChecked, "setting up a pedal keeps the direction"); r.In.StartOne("steer"); r.Run(20); r.In.TestPads()[0].Axis[0] = 45000; r.Run(20); Report(!r.S.FfbChecked, "a new wheel has to be measured again");
     }

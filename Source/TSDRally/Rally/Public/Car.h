@@ -36,7 +36,10 @@ struct RALLYCORE_API CarSpec
 class RALLYCORE_API Car
 {
 public:
-    static constexpr float G = 9.81f, MaxLock = 0.50f;
+    static constexpr float G = 9.81f, Lock = 0.46f, LockMore = 0.14f;
+    /// The front wheels' angle [rad] for a steering position from -1 to 1: calm around the middle, more towards the ends to catch a slide with.
+    static constexpr float LockAt(float steer) { return steer * (Lock + LockMore * steer * steer); }
+    static double SteerFor(double angle) { double x = angle / Lock; for (int i = 0; i < 5; i++) x -= (x * (Lock + LockMore * x * x) - angle) / (Lock + 3 * LockMore * x * x); return x; }
     const CarSpec& Spec; const Stage& St; const Axles Driven;
     double Px = 0, Py = 0, Pz = 0; Quat Q; Vec3 V, Wv, Right, Up, Fwd, Acc, Alpha;
     Wheel Wh[4];                                     // FL FR RL RR

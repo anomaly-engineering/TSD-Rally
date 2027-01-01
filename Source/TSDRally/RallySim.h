@@ -40,6 +40,8 @@ public:
 
 	void Load(int32 Map, int32 Seed = 0);
 	void Restart();
+	void Stray();                                   // for tests: throws the car off the road, onto its roof
+	double Where() { FScopeLock L(&Gate); return Car ? Car->S : 0; } double Aside() { FScopeLock L(&Gate); return Car ? Car->D : 0; }
 	/// Passes a key press on. False when it means nothing to the game.
 	bool Key(const FKey& K);
 	void SetKeys(const rally::KeyboardDriver::Keys& K);
@@ -113,7 +115,7 @@ public:
 
 private:
 	TArray<FKey> KeyNow;                             // as Actions()
-	std::string ForceSaid; void ResetDefaults(); int32 SureReset = 0; bool bSetupWas = false;
+	std::string ForceSaid; double PolledAt = 0; bool bForceDue = false; void ResetDefaults(); int32 SureReset = 0; bool bSetupWas = false;
 	void LoadKeys(); void KeepKeys(); void SetKey(int32 A, const FKey& K); void Begin(int32 A); void ClearCell(); void Adjust(int32 InRow, int32 Dir);
 	void Run();
 	rally::Controls ReadControls(float Dt);
@@ -131,6 +133,7 @@ private:
 	rally::KeyboardDriver Keyboard; rally::KeyboardDriver::Keys Held;
 	std::unique_ptr<rally::Telemetry> Tele; std::unique_ptr<rally::CoDriver> Mate; std::string Word; double WordAt = 0; bool NewNotes = false; bool bVoiceTold = false;
 	std::future<std::shared_ptr<rally::Stage>> Prep[rally::Stage::Maps];
+	double RoadS = 0; float LostFor = 0, Elsewhere = 0; std::atomic<bool> bLost{ false };      // the first three under Gate
 	std::atomic<float> FfbRaw{ 0 }, FfbImpact{ 0 }, SteerNow{ 0 };
 	std::thread Thread; std::atomic<bool> Quit{ false }, TelOn{ true }; bool Testing = false; int32 Seeds = 0;
 };

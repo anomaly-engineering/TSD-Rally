@@ -48,7 +48,7 @@ void Telemetry::Fill(const TelemetryFrame& c)
     p[29] = c.Throttle; p[30] = c.SteerPos; p[31] = c.Brake; p[32] = c.Clutch; p[33] = (float)c.Gear;
     p[34] = c.GLat * live * (Cfg.InvertLateralG ? -1.0f : 1.0f); p[35] = c.GLon * live * (Cfg.InvertLongitudinalG ? -1.0f : 1.0f);
     p[37] = c.EngW * live;                                                      // engine speeds are rad/s: SimHub turns 780 into 7448 rpm
-    p[39] = 1; p[45] = 30; p[46] = 60; p[60] = 1; p[61] = (float)(c.FinishS - c.StartS);
+    p[39] = 1; p[45] = c.Tank; p[46] = 60; p[49] = c.Note1; p[50] = c.Note1 + c.Note2; p[60] = 1; p[61] = (float)(c.FinishS - c.StartS);
     p[63] = c.MaxRpm / 9.5493f; p[64] = c.IdleRpm / 9.5493f; p[65] = (float)c.GearCount;
 }
 

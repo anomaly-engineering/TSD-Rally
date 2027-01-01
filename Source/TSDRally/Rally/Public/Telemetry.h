@@ -28,6 +28,7 @@ struct TelemetryFrame
     float GLat = 0, GLon = 0;
     float EngW = 0;                     // engine speed [rad/s]
     float MaxRpm = 0, IdleRpm = 0;
+    float Note1 = 0, Note2 = 0, Tank = 30;      // for the cat dashboard, see DashNotes.h
 };
 
 class RALLYCORE_API Telemetry

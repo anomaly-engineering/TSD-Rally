@@ -291,7 +291,7 @@ double Stage::HeightSD(double s, double d, double x, double z, bool fine, double
     if (wb < 1) r -= (1 - wb) * (Country == Land::Desert ? 0.07 : 0.22) * SmoothStep(hw, hw + 1.6, ad) * (1 - SmoothStep(hw + 1.6, hw + 4, ad));
     if (ad < hw + 0.6) r += Relief(s, d, hw, fine);
     double off = SmoothStep(hw, hw + 1.5, ad);
-    if (off > 0) { r += off * 0.05 * Noise(x / 2.3, z / 2.3, 41); if (fine) r += off * 0.018 * Noise(x / 0.6, z / 0.6, 42); }
+    if (off > 0) { r += off * 0.05 * Noise(x / 2.3, z / 2.3, 41); if (fine) r += off * 0.011 * Noise(x / 0.6, z / 0.6, 42); }
     double b = SmoothStep(hw + 1.5, hw + 8, ad);
     return b <= 0 ? r : r + (BaseAt(x, z) - r) * b;
 }
@@ -312,10 +312,11 @@ double Stage::Height(double x, double z, Contact& c, bool fine) const
     // Sand: the tyre digs in, so it needs more slip and rolls heavily; packed desert floor beside the road less so than a drift on it.
     case Surf::Sand: set(0.76f, 0.135f, 0.150f, 0.98f, onRoad ? 0.085f : 0.070f); break;
     case Surf::Ice: set(0.24f, 0.085f, 0.105f, 0.82f, 0.011f); break;
-    default: set(0.80f, 0.115f, 0.135f, 0.97f, 0.065f); break;
+    default: set(0.90f, 0.110f, 0.130f, 0.97f, 0.040f); break;
     }
-    // Rubber that slides over wet tarmac loses more than it does on a dry road.
-    if (Wet) { c.Mu *= Soaked(c.Type); if (c.Type == Surf::Tarmac) c.Slide = 0.83f; }
+    // Rubber that slides over wet tarmac loses more than it does on a dry road. The tyres give a little more than Soaked, which the average speeds are planned with: that is the driver's margin.
+    if (Wet) { c.Mu *= c.Type == Surf::Gravel ? 0.92f : c.Type == Surf::Tarmac ? 0.82f : c.Type == Surf::Grass ? 0.90f : Soaked(c.Type); if (c.Type == Surf::Tarmac) c.Slide = 0.83f; }
+    c.Slide = 1 - 0.3f * (1 - c.Slide);                          // past its limit a tyre lets go gently, so there is still something left to steer with
     return HeightSD(s, d, x, z, fine, over);
 }
 const std::string* Stage::FeatureAt(double s) const { for (auto& f : Feats) if (!f.Name.empty() && s >= f.S0 - 1 && s <= f.S1 + 1) return &f.Name; return nullptr; }

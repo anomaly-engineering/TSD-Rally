@@ -45,7 +45,7 @@ struct SettingsData
     Shared<int> TelemetryHz = 120;
     Shared<bool> InvertLateralG = false, InvertLongitudinalG = false, InvertSuspension = false;
     Shared<bool> MirrorWorldX = false;              // flips yaw/roll direction seen by motion software
-    Shared<float> FfbGain = 0.30f;
+    Shared<float> FfbGain = 0.50f;
     Shared<bool> FfbInvert = false;
     Shared<bool> FfbOn = false, FfbChecked = false;  // switched on by the player, and which way it turns was measured on this wheel
     Shared<int> WheelDegrees = 540;                 // steering range set in Pit House

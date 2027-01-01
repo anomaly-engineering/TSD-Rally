@@ -31,6 +31,17 @@ RALLYCORE_API int ForceUnits(float f);
 /// The usual ForceSource while driving: steering rack force plus a shake after an impact.
 RALLYCORE_API float DrivingForce(float ffbRaw, float impact, double seconds);
 
+/// The same, made to fill the range of a real wheel. The car's force is only 0.4 in an ordinary gravel bend: the steady part is raised about
+/// twofold and levels off towards the limit, and the quick part, the bumps, is raised apart from it so that it still comes through in a hard bend.
+class RALLYCORE_API ForceFeel
+{
+public:
+    static constexpr float Body = 2.3f, Bumps = 1.9f, Shake = 0.40f, Damp = 0.12f;
+    float Run(float ffbRaw, float impact, float steer, double seconds);
+private:
+    float Slow = 0, Last = 0, Speed = 0; double Then = -1;
+};
+
 /// Turns the real wheel to where the auto-driver steers: a soft, damped spring towards a target that starts wherever the wheel is
 /// and moves at a limited speed. The force is capped low, and it lets go if the wheel is held or runs the wrong way.
 class RALLYCORE_API WheelFollow
@@ -63,6 +74,8 @@ public:
     virtual ~ForceMotor() = default;
     virtual bool Open(std::string& error) = 0;  // takes the wheel for this program and starts a zero force
     virtual void Set(float force) = 0;          // -1 to 1
+    bool Deaf = false;                          // most of what was sent before the last report was refused
+    virtual std::string Report() { return {}; } // what was sent since the last call, for the log
     std::string Note;                           // what Open found, for the log
 };
 
@@ -84,7 +97,8 @@ private:
     ForceMotor* Motor = nullptr;
     int Phase = 0;
     int64_t T0 = 0;
-    float X0 = 0, Ramp = 0;
+    float X0 = 0, Ramp = 0, First = 0;
+    bool Back = false;
 };
 
 struct InputOptions
@@ -123,6 +137,8 @@ public:
     void SetFocused(bool on);                                   // tell it when the window gains or loses focus
     void SetForceOn(bool on, bool known = false);              // known: go straight on with the direction in the settings
     std::string MotorNote() const;                              // what was found when the wheel was taken over
+    bool ForceRefused() const;                                  // the wheel takes none of it
+    std::string TakeForceReport();                               // every 15 s while it is on, for the log
     bool ForceOn() const;                                       // goes back to false by itself if the wheel cannot do it
     std::string ForceStatus() const;
     float Force() const;
