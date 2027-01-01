@@ -1,7 +1,7 @@
 # Materials and import for the spectators made by people/make.py (run inside the Unreal editor). Safe to run again.
 # Vertex data: colour + openness (alpha); UV0 roughness and whose colour + .5 (0 as painted, 1 skin and hair, 2 jacket, 3 its second colour, 4 trousers, 5 hat);
 # UV1 how much a point turns with the chest and with the head; UV2 with the left and the right arm.
-# Data per person: 0-2 jacket, 3-5 second colour, 6-8 trousers, 9-11 hat, 12 own rhythm 0..1, 13 which way they face (radians), 14 size.
+# Data per person: 0-2 jacket, 3-5 second colour, 6-8 trousers, 9-11 hat, 12 own rhythm 0..1, 13 which way they face (radians), 14 size, below zero if mirrored.
 import json
 import os
 import unreal
@@ -49,21 +49,33 @@ def custom(m, x, y, code, inputs, outputs, kind=F3):
     return c
 
 
-# The movement: weight shifting from foot to foot, breathing, chest and head following the car, and arms that clap or wave. Turning is done about real joints, so nothing stretches.
+# The movement: weight shifting from foot to foot, breathing, chest and head following the car, and arms that clap, wave, cheer or lift a cup. Turning is done about real joints, so nothing stretches.
+# Nobody keeps time with anybody: everyone has a pace of their own (Rnd) and goes through small habits of their own, each now and then: leaning out to look down the road, bobbing at the knees, nodding in a talk.
+# Car.w is 1 + the car's speed in m/s. While it stands, people look at it or elsewhere as they like; once it comes by, nearly all eyes are on it and hands go up.
+# A size below zero: this one stands mirrored. Kind: 0 quiet, 1 claps, 2 waves, 3 gestures, 4 sits, 5 both arms up, 6 pumps a fist, 7 drinks.
 MOVE = r"""
 struct Fn { float3 turn(float3 p,float3 o,float3 a,float w){ p-=o; float s,c; sincos(w,s,c); return o+p*c+cross(a,p)*s+a*dot(a,p)*(1-c); } float wob(float t){ return sin(t)*.6+sin(t*1.73+1.3)*.4; } };
-Fn F; float cy,sy; sincos(Face,sy,cy); float3 p=LP, r=float3(LP.x*cy-LP.y*sy,LP.x*sy+LP.y*cy,LP.z)*Size; float3 at=WP-r;
+Fn F; float m=Size<0?-1:1, sz=abs(Size), cy,sy; sincos(Face,sy,cy); float3 p=LP, r=float3(LP.x*cy-m*LP.y*sy,LP.x*sy+m*LP.y*cy,LP.z)*sz; float3 at=WP-r;
 float still=saturate((7600-length(Cam-at))/1600); if(still<=0) return 0;
-float t=Time, q=Rnd*6.2832; float2 d=Car.xy-at.xy; float dist=length(d); float a=atan2(-d.x*sy+d.y*cy,d.x*cy+d.y*sy); a/=sqrt(1+a*a*.55); float near=saturate((9500-dist)/3500)*step(1,Car.w);
-float idle=.30*F.wob(t*.21+q*3)+.10*F.wob(t*.9+q); float look=lerp(idle,a,near);
-float gl=UV2.x*(1-0), gr=UV2.y;
-if(Kind>.5&&Kind<1.5){ float on=saturate(near*1.5)*smoothstep(-.35,.1,sin(t*.37+q*5)); float k=.5-.5*cos(t*(13+3*Rnd)+q); float open=lerp(.10,.42*k,on); p=F.turn(p,ElbL,float3(0,0,1),-open*gl); p=F.turn(p,ElbR,float3(0,0,1),open*gr); }
-else if(Kind>1.5&&Kind<2.5){ float on=saturate(near*1.5); p=F.turn(p,ElbR,float3(1,0,0),(.30*sin(t*(5.2+Rnd)+q)*on+.05*F.wob(t+q))*gr); }
-else if(Kind>2.5){ p=F.turn(p,ElbR,float3(0,1,0),.035*F.wob(t*.8+q)*gr); p=F.turn(p,ElbL,float3(0,1,0),.035*F.wob(t*.7+q*2)*gl); }
+float r2=frac(Rnd*7.31+.13), r3=frac(Rnd*13.7+.57), r4=frac(Rnd*29.3+.21), q=Rnd*6.2832, t=Time*(.74+.52*r2)+r3*90, big=.65+.7*r4;
+float2 d=Car.xy-at.xy; float dist=length(d); float a=atan2(-d.x*sy+d.y*cy,d.x*cy+d.y*sy)*m; a*=saturate((3.05-abs(a))*3)/sqrt(1+a*a*.55); float near=saturate((9500-dist)/3500)*step(1,Car.w), fast=saturate((Car.w-2.5)/6), up=step(Kind,3.5)+step(4.5,Kind);
+float care=max(smoothstep(-.15,.20,sin(t*.33+q)+r4-.5),fast*step(.07,r3)); float idle=(.42*F.wob(t*.23+q*3)+.10*F.wob(t*.9+q)); float look=lerp(idle,a,near*care);
+float burst=smoothstep(.72,.86,sin(t*.31+q*3)), on=saturate(near*1.5)*max(fast*smoothstep(-.75,-.35,sin(t*.57+q*5)),burst*.85); float gl=UV2.x, gr=UV2.y;
+if(Kind>.5&&Kind<1.5){ float k=.5-.5*cos(Time*(10.5+6*r3)+q); float open=lerp(.10+.03*F.wob(t),(.24+.22*r4)*k,on); p=F.turn(p,ElbL,float3(0,0,1),-open*gl); p=F.turn(p,ElbR,float3(0,0,1),open*gr); }
+else if(Kind>1.5&&Kind<2.5){ float w=sin(Time*(3.6+3.2*r2)+q); p=F.turn(p,ElbR,float3(1,0,0),((.20+.16*r4)*w*on-.10*on+.05*F.wob(t+q)-.34*(1-on))*gr); p=F.turn(p,ElbR,float3(0,1,0),.16*(1-on)*gr); }
+else if(Kind>4.5&&Kind<5.5){ float w=Time*(5+3*r2)+q; p=F.turn(p,ElbR,float3(0,1,0),(.20*sin(w)*on+.34*(1-on)+.04*F.wob(t))*gr); p=F.turn(p,ElbL,float3(0,1,0),(.20*sin(w+.5)*on+.30*(1-on)+.04*F.wob(t*1.1+2))*gl); }
+else if(Kind>5.5&&Kind<6.5){ float w=sin(Time*(6+2.5*r2)+q); p=F.turn(p,ElbR,float3(0,1,0),(lerp(1.0,.16+.34*w,on)+.04*F.wob(t))*gr); }
+else if(Kind>6.5){ float sip=smoothstep(.35,.72,sin(t*.43+q)); p=F.turn(p,ElbR,float3(0,1,0),(.62*(1-sip)+.02*F.wob(t))*gr); }
+else if(Kind>2.5){ float talk=smoothstep(-.1,.4,sin(t*.41+q*2)); p=F.turn(p,ElbR,float3(0,1,0),(.035*F.wob(t*.8+q)+.13*talk*F.wob(t*2.9)*step(Kind,3.5)*step(.1,ChestBy)*step(.5,HeadBy))*gr); p=F.turn(p,ElbL,float3(0,1,0),.035*F.wob(t*.7+q*2)*gl); }
 float breathe=sin(t*1.45+q)*.5+.5; p.x+=.45*breathe*UV1.x*saturate(1-abs(p.z-Neck.z+24)/22)*(1-UV1.y);
-float slow=lerp(1,.35,step(3.5,Kind)); p=F.turn(p,Neck,float3(0,0,1),look*HeadBy*UV1.y); p=F.turn(p,Neck,float3(0,1,0),(.05*F.wob(t*.5+q*2)-.03)*UV1.y); p=F.turn(p,float3(Hip.x,Hip.y,0),float3(0,0,1),look*ChestBy*UV1.x);
-float h=saturate(p.z/170); p.y+=1.7*slow*F.wob(t*.47+q)*h*h; p.x+=1.0*slow*F.wob(t*.36+q*1.7)*h*h;
-float3 o=(p-LP)*Size*still; return float3(o.x*cy-o.y*sy,o.x*sy+o.y*cy,o.z);
+float slow=lerp(.35,1,up), nod=smoothstep(.25,.6,sin(t*.27+q*1.7+4)), lean=smoothstep(.45,.85,sin(t*.21+q*2.3))*up*big;
+p=F.turn(p,Neck,float3(0,0,1),look*HeadBy*UV1.y); p=F.turn(p,Neck,float3(0,1,0),(.05*F.wob(t*.5+q*2)-.03+.055*nod*sin(t*3.3))*UV1.y); p=F.turn(p,Neck,float3(1,0,0),(.07*F.wob(t*.29+q*4)*step(.3,HeadBy))*UV1.y);
+p=F.turn(p,float3(Hip.x,Hip.y,0),float3(0,0,1),look*ChestBy*UV1.x); p=F.turn(p,Hip,float3(0,1,0),.085*lean*UV1.x); p=F.turn(p,Hip,float3(1,0,0),(.050*lean*clamp(look*4,-1,1)+.028*F.wob(t*.39+q*2))*UV1.x*up);
+// knees: cold feet, or a tune in the head; hops of those who cheer
+float bob=smoothstep(.55,.8,sin(t*.19+q*4.1+2))*up*(.5-.5*cos(t*(4.5+2*r2)))*big; p.z-=1.5*bob*smoothstep(8,75,LP.z); p.x+=3.2*bob*exp(-pow((LP.z-50)/20,2));
+if(Kind>4.5&&Kind<5.5){ float w=sin(Time*(5+3*r2)+q); p.z+=5*on*max(w,0)*step(.3,r4); }
+float h=saturate(p.z/170); p.y+=(1.9*big)*slow*F.wob(t*.47+q)*h*h; p.x+=1.2*slow*F.wob(t*.36+q*1.7)*h*h;
+float3 o=(p-LP)*sz*still; o.y*=m; return float3(o.x*cy-o.y*sy,o.x*sy+o.y*cy,o.z);
 """
 
 LOOK = r"""
@@ -114,7 +126,7 @@ def material():
         if not M.connect_material_property(c, pin, prop):
             raise RuntimeError("no output " + pin)
     ts = node(m, unreal.MaterialExpressionTwoSidedSign, -600, 420)
-    M.connect_material_property(custom(m, -300, 400, "return normalize(normalize(N)*S+B);", [("N", nw, ""), ("S", ts, ""), ("B", c, "Bmp")], []), "", P.MP_NORMAL)
+    M.connect_material_property(custom(m, -300, 400, "return normalize(normalize(N)*S*(Size<0?-1:1)+B);", [("N", nw, ""), ("S", ts, ""), ("Size", cd[14], ""), ("B", c, "Bmp")], []), "", P.MP_NORMAL)
     car = vector(m, 2100, "Car")
     tm = node(m, unreal.MaterialExpressionTime, -1300, 1700)
     mv = custom(m, -600, 1700, MOVE, [("LP", lp, ""), ("WP", wt, ""), ("Cam", ct, ""), ("UV1", uv[1], ""), ("UV2", uv[2], ""), ("Rnd", cd[12], ""), ("Face", cd[13], ""), ("Time", tm, ""), ("Car", car, "RGBA"), ("Size", cd[14], ""), ("Kind", scalar(m, 1780, "Kind", 0), ""),

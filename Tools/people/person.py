@@ -4,6 +4,7 @@ from head import *
 import props
 
 GREY = (.9, .9, .9)
+SIDE, BEND = math.radians(18), math.radians(40)
 
 
 class Person:
@@ -434,7 +435,13 @@ class Person:
         n = B.Rc @ (A(e, 1, 1) * A(*(p['palm'][i] if p.get('palm') else (-1, 0, .2))))
         y = unit(d)
         z = -unit(n - y * (n @ y))
-        return np.stack([np.cross(y, z), y, z], 1)
+        R = np.stack([np.cross(y, z), y, z], 1)
+        # A wrist bends some 40 degrees to and fro and hardly 18 to the side. Whatever a pose asks beyond that, the hand turns back towards the forearm.
+        f = unit(B.hands[i] - B.elbow[i])
+        side, bend = math.asin(np.clip(f @ R[:, 0], -1, 1)), math.atan2(f @ R[:, 2], f @ R[:, 1])
+        a, b = np.clip(side, -SIDE, SIDE), np.clip(bend, -BEND, BEND)
+        g = A(math.sin(a), math.cos(a) * math.cos(b), math.cos(a) * math.sin(b))       # where the forearm may lie, seen from the hand
+        return swing(R @ g, f) @ R
 
     def hands(self):
         p = self.k['pose']

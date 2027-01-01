@@ -87,6 +87,11 @@ def material(pic):
     side = node(m, unreal.MaterialExpressionTwoSidedSign, -1600, 700)
     turn = custom(m, -1400, 600, "float2 u=U0; if((int)floor(U1.x)==54&&Side<0) u.x=2*(floor(u.x*8)*512+256)/4096-u.x; return u;", [("U0", u0, ""), ("U1", u1, ""), ("Side", side, "")], [], unreal.CustomMaterialOutputType.CMOT_FLOAT2)
     link(turn, "", tx, "Coordinates")
+    # How fine the picture is drawn comes from the plain coordinates: after the custom step the engine could only compare neighbouring pixels, and beside somebody standing in front that gives a grey rim.
+    tx.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_DERIVATIVE)
+    for cls, pin, y in ((unreal.MaterialExpressionDDX, "DDX(UVs)", 760), (unreal.MaterialExpressionDDY, "DDY(UVs)", 820)):
+        d = node(m, cls, -1400, y)
+        link(u0, "", d, ""), link(d, "", tx, pin)
     snow, wet = (node(m, unreal.MaterialExpressionScalarParameter, -1200, 900 + 80 * i, parameter_name=n, default_value=0.0, use_custom_primitive_data=True, primitive_data_index=i) for i, n in enumerate(("Snow", "Wet")))
     lit, left, power = (node(m, unreal.MaterialExpressionScalarParameter, -1200, 1400 + 80 * i, parameter_name=n, default_value=float(i == 2), use_custom_primitive_data=True, primitive_data_index=2 + i) for i, n in enumerate(("Lit", "Left", "Power")))
     c = custom(m, -500, 0, LOOK, [("LP", lp, ""), ("NW", nw, ""), ("VC", vc, ""), ("VA", vc, "A"), ("U0", u0, ""), ("U1", u1, ""), ("Pic", tx, "RGB"), ("Snow", snow, ""), ("Wet", wet, ""), ("Lit", lit, ""), ("Left", left, ""), ("Power", power, "")], [("Rgh", F1), ("Met", F1), ("Occ", F1), ("Emi", F3), ("Sub", F3)], F3)

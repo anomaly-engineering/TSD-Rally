@@ -199,3 +199,39 @@ def scarf(P, colour):
     V, T = nets(f, A(-.13, -.07, -.14), A(.13, .08, .13), .0045)
     P.m.add(V @ R.T + o, grad(f, V, .002) @ R.T, T, col=colour, mat=(.96, STILL, 0))
     P.weigh((1, .3, 0, 0))
+
+
+def held(P, i):
+    return tuple(1 if j == 0 or j == 2 + i else 0 for j in range(4))
+
+
+def cup(P, i):
+    """Paper cup with a lid, tipped towards the mouth."""
+    s = Mesh()
+    s.lathe([(-.055, .001), (-.055, .028), (.048, .038), (.049, .040), (.055, .040), (.058, .036), (.058, .001)], 'y', (0, 0, 0), 32, split=40, flip=True, col=(.50, .47, .42), mat=(.55, STILL, 0))
+    s.lathe([(-.030, .0320), (-.030, .0335), (.022, .0385), (.022, .0370)], 'y', (0, 0, 0), 32, split=40, flip=True, col=(.16, .075, .035), mat=(.85, STILL, 0))
+    R = P.B.Rc @ axes(A(0, .86, .50), (0, 0, 1))
+    placed(P, s, P.grips[i] + R @ A(0, .012, 0), R, held(P, i))
+
+
+def flag(P, i, size=(.46, .30)):
+    """Small flag on a stick, waved about: a check of amber and dark green, nobody's in particular."""
+    s, (w, h), top = Mesh(), size, .62
+    s.tube([(0, -.14, 0), (0, top, 0)], .0055, seg=10, col=(.30, .20, .11), mat=(.6, STILL, 0))
+    u, v = np.meshgrid(np.linspace(0, 1, 40), np.linspace(0, 1, 28))
+    G = np.stack([.005 + w * u - .03 * u * u, top - .01 - h * v - .05 * u ** 1.6, .035 * np.sin(u * 7.5 + v * 1.3) * u ** .7], -1)
+    c = np.where((((u * 4).astype(int) + (v * 2.99).astype(int)) % 2 == 0)[..., None], A(.60, .27, .012), A(.014, .050, .060))
+    for e in (1, -1):
+        s.grid(G + A(0, 0, .0008 * e), out=A(0, 0, e), col=c.reshape(-1, 3), mat=(.75, STILL, 0))
+    placed(P, s, P.grips[i], P.B.Rc @ axes(A(.10, 1, -.22), (.2, 0, 1)), held(P, i))
+
+
+def binoculars(P):
+    R = P.headR
+    eye = P.headpt((0, .002, -.098))[0]
+    s = Mesh()
+    for e in (-1, 1):
+        s.lathe([(-.012, .0005), (-.012, .016), (-.040, .017), (-.046, .015), (-.060, .019), (-.095, .024), (-.135, .025), (-.137, .022), (-.128, .020), (-.126, .0005)], 'z', (e * .0325, 0, 0), 28, split=30, flip=True, col=INK, mat=(.6, STILL, 0))
+    s.box((0, .004, -.072), (.020, .010, .022), .005, seg=2, col=INK, mat=(.6, STILL, 0))
+    s.lathe([(-.050, .0005), (-.050, .009), (-.066, .009), (-.066, .0005)], 'z', (0, .012, 0), 20, split=30, flip=True, col=(.03, .03, .032), mat=(.5, STILL, 0))
+    placed(P, s, eye, R, (1, 1, 0, 0))

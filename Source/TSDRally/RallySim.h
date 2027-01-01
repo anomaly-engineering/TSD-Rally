@@ -104,7 +104,7 @@ public:
 
 	void Rebuild();                                  // same road, other car or drivetrain
 	void Pick(int32 InRow, int32 Option);            // garage: sets a row straight to one of its options
-	bool OnFilm(int32 Do) const;                     // the chosen row is this film: DoHowTo or DoIntro
+	bool Walk(int32 X, int32 Y);                     // a step in the start menu; false if nothing stands there
 	void Press();                                    // does what the chosen row says
 	void Turn(int32 Dir);                            // changes the chosen row's value
 	/// Once a frame: a new road is only built when the choice has stood still for a moment.

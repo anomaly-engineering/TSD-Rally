@@ -16,6 +16,12 @@ bool ARallyGate::Trodden(const rally::Stage& St, double S, double Off)
 	return Off < 8.5 && ((S > St.StartS - 34 && S < St.StartS + 34) || (S > St.FinishS - 44 && S < St.FinishS + 62) || (S > St.StopS() - 14 && S < St.StopS() + 10));
 }
 
+void ARallyGate::Room(bool bGarage, const FVector& Car)
+{
+	if (bGarage == bRoom) return; bRoom = bGarage;
+	for (USceneComponent* P : Parts) if (UStaticMeshComponent* C = Cast<UStaticMeshComponent>(P); C && !C->IsA<UInstancedStaticMeshComponent>() && !(C->GetStaticMesh() && C->GetStaticMesh()->GetName() == TEXT("Arch"))) C->SetVisibility(!bGarage || FVector::Dist2D(C->GetComponentLocation(), Car) > 1000);
+}
+
 void ARallyGate::SetWet(float Wet) { for (USceneComponent* P : Parts) if (UPrimitiveComponent* C = Cast<UPrimitiveComponent>(P)) C->SetCustomPrimitiveDataFloat(1, Wet); }
 
 void ARallyGate::Count(float Left, float Gone, float Power)
@@ -27,7 +33,7 @@ void ARallyGate::Count(float Left, float Gone, float Power)
 
 void ARallyGate::Show(std::shared_ptr<const rally::Stage> Stage, const ARallyWorld& World)
 {
-	for (USceneComponent* C : Parts) if (C) C->DestroyComponent(); Parts.Reset();
+	for (USceneComponent* C : Parts) if (C) C->DestroyComponent(); Parts.Reset(); bRoom = false;
 	const rally::Stage& St = *Stage; if (St.Name == rally::Stage::MapName(rally::Stage::Lab)) return;
 	auto Load = [](const FString& N) { UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Rally/Event/%s.%s"), *N, *N)); if (!M) UE_LOG(LogRallyGate, Warning, TEXT("Missing: %s"), *N); return M; };
 	auto Hw = [&](double S) { return (double)St.HW[rally::Clampi((int)S, 0, St.N - 1)]; };

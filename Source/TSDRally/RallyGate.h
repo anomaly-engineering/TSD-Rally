@@ -16,6 +16,8 @@ public:
 	ARallyGate();
 	/// Sets everything out for a stage. World gives the height of the ground.
 	void Show(std::shared_ptr<const rally::Stage> Stage, const ARallyWorld& World);
+	/// The garage's camera walks round the car: signs, flags and tents that would come between the two are away as long as it is open.
+	void Room(bool bGarage, const FVector& Car);
 	/// 0 dry to 1 soaked.
 	void SetWet(float Wet);
 	/// Works the start lights: seconds to the start, and since. Power: 1 for a sunny day, less in the dark.
@@ -24,6 +26,6 @@ public:
 	static bool Trodden(const rally::Stage& St, double S, double Off);
 
 private:
-	UPROPERTY() TObjectPtr<class UPrimitiveComponent> Lamps; int32 Shown = -1;
+	UPROPERTY() TObjectPtr<class UPrimitiveComponent> Lamps; int32 Shown = -1; bool bRoom = false;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Parts;
 };

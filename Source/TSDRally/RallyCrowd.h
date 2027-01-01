@@ -26,7 +26,7 @@ public:
 	bool bRaining = false;
 
 private:
-	struct FOne { double X, Z, Y; float Yaw, Size, Rnd; int32 Type; FLinearColor Wear[4]; float Back = 0; int32 Index = -1; };
+	struct FOne { double X, Z, Y; float Yaw, Size, Rnd; int32 Type; bool bMirror = false; FLinearColor Wear[4]; float Back = 0; int32 Index = -1; };
 	struct FBunch { double X, Z; float Reach; TArray<FOne> People; bool bMoved = false; };
 	std::shared_ptr<const rally::Stage> St;
 	TArray<FBunch> Bunches;

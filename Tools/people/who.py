@@ -187,7 +187,7 @@ def Per():      # listens, arms folded
 
 def Nora():     # rucksack, thumbs under the straps
     P = Person(tall=1.75, woman=1., stout=.97, seed=13, face=Face(woman=.9, age=.35, jaw=.2, skin=OLIVE, hair=BLACK), hood=False, inner=(.12, .12, .12), open=.6,
-               pose=dict(LEFT, hands=[(.150, -.285, -.215)] * 2, elbows=[(.8, -1, .35)] * 2, grip=('fist', 'fist'), fingers=[(-.35, .92, .05)] * 2, palm=[(-.3, 0, .9)] * 2, round=True, head=(.08, 0, -.04)))
+               pose=dict(LEFT, hands=[(.165, -.265, -.155)] * 2, elbows=[(1, -.6, .8)] * 2, grip=('fist', 'fist'), palm=[(-.3, 0, 1)] * 2, head=(.08, 0, -.04)))
     P.top('fleece', trim='yoke', sleeve=.018, length=-.06, hem=.018, waist=.95)
     P.trousers('cargo', fit=.012, kneefit=.016, hemr=.066)
     P.shoes(col=(.075, .072, .068))
@@ -199,6 +199,88 @@ def Nora():     # rucksack, thumbs under the straps
         glasses(m, F, put)
     P.heads(top)
     return P, dict(kind=0)
+
+
+def Bea():      # both arms up, hops when a car comes
+    P = Person(tall=1.66, woman=1., stout=.98, seed=16, face=Face(woman=1, age=.0, lips=.5, cheek=.5, skin=FAIR, hair=RED), hood=False, collar='crew', inner=(.25, .08, .07),
+               pose=dict(WIDE, hands=[(.300, .360, -.120), (.270, .385, -.150)], elbows=[(1, -.3, -.15)] * 2, grip=('flat', 'rest'), palm=[(-.1, .1, -1)] * 2, head=(0, -.08, .03)))
+    P.top('sweat', trim='sleeves', sleeve=.019, cuffr=.034, cuff=.92, waist=.92, length=-.06, hem=.024, grow=.085)
+    P.trousers('tights', fit=.007, kneefit=.009, hemr=.054, grow=.035, end=.08)
+    P.shoes(col=(.30, .29, .28), sole=(.5, .49, .48))
+    P.hands()
+    P.heads(lambda m, F, put: hair(m, F, put, 'tail', RED, thick=.008))
+    return P, dict(kind=5)
+
+
+def Jon():      # pumps his fist
+    P = Person(tall=1.82, wide=1.05, stout=1.03, seed=17, face=Face(jaw=.6, age=.25, brow=.3, nose=.2, skin=BROWN, hair=BLACK, stubble=.8), hood=False, inner=(.07, .08, .10), open=.6,
+               pose=dict(LEFT, hands=[(.180, -.475, -.105), (.235, .060, -.270)], elbows=[(.9, -.2, 1), (.7, -1, .15)], grip=(None, 'fist'), palm=[(-1, 0, 0), (-.25, 0, 1)], sit=(1, 0), head=(.06, -.03, -.03)))
+    P.top('soft', trim='plain', bulge=BULGE[:1])
+    P.trousers('jeans', fit=.013, kneefit=.016, hemr=.066)
+    P.shoes(col=(.05, .05, .055), sole=(.45, .44, .43))
+    P.hands()
+    P.heads(lambda m, F, put: hair(m, F, put, 'crop', BLACK, back=.2))
+    return P, dict(kind=6)
+
+
+def Ivo():      # a hot drink; built with the cup at his mouth, the game lowers the arm between sips
+    P = Person(tall=1.77, stout=1.08, belly=.03, seed=18, face=Face(jaw=.3, full=.4, age=.6, nose=.4, skin=ROSY, hair=SAND, stubble=.4), collar='stand',
+               pose=dict(RIGHT, hands=[(.180, -.475, -.105), (.075, .040, -.240)], elbows=[(.9, -.2, 1), (1, -.8, -.1)], grip=(None, 'hold'), palm=[(-1, 0, 0), (-.8, 0, .6)], sit=(1, 0), head=(0, .02, .02)))
+    P.top('puff', sleeve=.026, cuffr=.040, length=-.05, hem=.028, bulge=BULGE[:1])
+    P.trousers('cargo', fit=.018, hemr=.078)
+    P.shoes(col=(.08, .05, .03))
+    P.hands()
+    props.cup(P, 1)
+
+    def top(m, F, put):
+        u = beanie(m, F, put, slouch=.006)
+        hair(m, F, put, 'crop', SAND, under=u)
+    P.heads(top)
+    return P, dict(kind=7)
+
+
+def Fay():      # waves a flag on a stick
+    P = Person(tall=1.70, woman=1., stout=1.02, seed=19, face=Face(woman=.95, age=.3, nose=.3, lips=.3, skin=OLIVE, hair=DARKB),
+               pose=dict(RIGHT, hands=[(.180, -.475, -.105), (.275, .060, -.235)], elbows=[(.9, -.2, 1), (.8, -1, .2)], grip=(None, 'fist'), palm=[(-1, 0, 0), (-.9, 0, .3)], sit=(1, 0), head=(-.05, -.03, 0)))
+    P.top('rain', trim='sides', length=-.12, hem=.030, sleeve=.017, bulge=BULGE[:1])
+    P.trousers('jeans', fit=.010, kneefit=.013, hemr=.060, grow=.045)
+    P.shoes(col=(.09, .06, .04))
+    P.hands()
+    props.flag(P, 1)
+
+    def top(m, F, put):
+        u = cap(m, F, put)
+        hair(m, F, put, 'long', DARKB, thick=.007, under=u)
+    P.heads(top)
+    return P, dict(kind=2)
+
+
+def Zoe():      # looks down the road, a hand above her eyes
+    P = Person(tall=1.73, woman=1., stout=.94, seed=20, face=Face(woman=1, age=.2, long=.3, skin=DEEP, hair=BLACK), hood=False, inner=(.20, .17, .05), open=.5,
+               pose=dict(LEFT, hands=[(.215, -.425, .010), (.190, .245, -.185)], elbows=[(1, -.1, .55), (1, -.35, -.1)], grip=('tuck', 'flat'), fingers=[(-.25, -.62, -.75), (-.96, .22, -.10)], palm=[(-1, 0, .1), (0, -1, .15)], sit=(1, 0), head=(0, 0, 0)))
+    P.top('fleece', trim='yoke', sleeve=.017, length=-.06, hem=.020, waist=.94)
+    P.trousers('cargo', fit=.012, kneefit=.015, hemr=.064)
+    P.shoes(col=(.05, .048, .045))
+    P.hands()
+    P.heads(lambda m, F, put: hair(m, F, put, 'bun', BLACK, thick=.008))
+    return P, dict(kind=0, head=.10, chest=.60)
+
+
+def Max():      # binoculars
+    P = Person(tall=1.81, wide=1.02, stout=1.10, belly=.05, seed=21, face=Face(jaw=.2, full=.6, age=.8, nose=.5, skin=FAIR, hair=GREYH), collar='stand', inner=(.10, .11, .08),
+               pose=dict(WIDE, hands=[(.110, .160, -.220)] * 2, elbows=[(.8, -1, .1)] * 2, grip=('hold', 'hold'), palm=[(-.9, 0, .45)] * 2, round=True, head=(0, .02, 0)))
+    P.top('soft', trim='yoke', length=-.10, hem=.030)
+    P.trousers('cargo', fit=.018, hemr=.080)
+    P.shoes(col=(.05, .035, .022))
+    P.hands()
+
+    def top(m, F, put):
+        u = cap(m, F, put)
+        hair(m, F, put, 'crop', GREYH, under=u)
+        beard(m, F, put, GREYH, thick=.007)
+    P.heads(top)
+    props.binoculars(P)
+    return P, dict(kind=0, head=.10, chest=.60)
 
 
 def rolf(rain):  # old man; his umbrella is a walking stick until it rains
@@ -235,7 +317,7 @@ def Lin(): return lin(False)
 def LinRain(): return lin(True)
 
 
-ALL = {f.__name__: f for f in (Tom, Ann, Gus, Eva, Ben, Sam, Mia, Ulf, Ida, Leo, Kim, Per, Nora, Rolf, RolfRain, Lin, LinRain)}
+ALL = {f.__name__: f for f in (Tom, Ann, Gus, Eva, Ben, Sam, Mia, Ulf, Ida, Leo, Kim, Per, Nora, Rolf, RolfRain, Lin, LinRain, Bea, Jon, Ivo, Fay, Zoe, Max)}
 
 
 def make(name):

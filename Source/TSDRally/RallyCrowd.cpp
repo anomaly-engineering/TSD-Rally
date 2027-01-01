@@ -41,6 +41,12 @@ const FType Types[] = {
 	{ TEXT("RolfRain"), 0, 1.1f, ETrousers::Outdoor, 2 },
 	{ TEXT("Lin"), .6f, 1.1f, ETrousers::Jeans, 1 },
 	{ TEXT("LinRain"), 0, 1.1f, ETrousers::Jeans, 2 },
+	{ TEXT("Bea"), .8f, 1.1f, ETrousers::Dark, 0, 0, false, true },
+	{ TEXT("Jon"), .9f, .95f, ETrousers::Jeans },
+	{ TEXT("Ivo"), .9f, .95f, ETrousers::Outdoor },
+	{ TEXT("Fay"), .6f, 1.5f, ETrousers::Jeans },
+	{ TEXT("Zoe"), .7f, 1.1f, ETrousers::Outdoor },
+	{ TEXT("Max"), .6f, .95f, ETrousers::Outdoor },
 };
 
 FLinearColor Pick(TArrayView<const FLinearColor> From, FRandomStream& R) { FLinearColor C = From[R.RandHelper(From.Num())]; const float L = R.FRandRange(.82f, 1.15f); return FLinearColor(C.R * L, C.G * L, C.B * L); }
@@ -104,7 +110,7 @@ void ARallyCrowd::Gather(double S, int32 Side, int32 Count, double Long, double 
 		if (!Fits(X, Z, T, B)) continue;
 		auto Dress = [&](FOne& P)
 		{
-			P.Size = Types[P.Type].bSits ? 1 : R.FRandRange(.965f, 1.035f); P.Rnd = R.FRand(); P.Y = Drawn(P.X, P.Z) - .012;
+			P.Size = Types[P.Type].bSits ? 1 : R.FRandRange(.965f, 1.035f); P.Rnd = R.FRand(); P.bMirror = R.FRand() > .5f; P.Y = Drawn(P.X, P.Z) - .012;
 			P.Wear[0] = Pick(Jackets, R); P.Wear[1] = Pick(Trims, R); P.Wear[2] = Types[P.Type].Legs == ETrousers::Jeans ? Pick(Jeans, R) : Types[P.Type].Legs == ETrousers::Outdoor ? Pick(Outdoor, R) : Pick(Dark, R); P.Wear[3] = Pick(Hats, R);
 			B.People.Add(P); Used[P.Type]++; I++;
 		};
@@ -128,7 +134,7 @@ void ARallyCrowd::Gather(double S, int32 Side, int32 Count, double Long, double 
 FTransform ARallyCrowd::Place(const FOne& P) const
 {
 	const FVector At = ToUE(P.X, P.Y, P.Z) - FVector(FMath::Cos(P.Yaw), FMath::Sin(P.Yaw), 0) * P.Back * 100; const bool bGone = P.Back > 2.4f;
-	return FTransform(FRotator(0, FMath::RadiansToDegrees(P.Yaw), 0), At, FVector(bGone ? 0 : P.Size));
+	return FTransform(FRotator(0, FMath::RadiansToDegrees(P.Yaw), 0), At, bGone ? FVector::ZeroVector : FVector(P.Size, P.bMirror ? -P.Size : P.Size, P.Size));
 }
 
 void ARallyCrowd::Tape(const FBunch& B, int32 Side, double S0, double S1, ARallyWorld& World)
@@ -180,7 +186,7 @@ void ARallyCrowd::Show(std::shared_ptr<const rally::Stage> Stage, ARallyWorld& W
 		if (Mesh)
 		{
 			C = NewObject<UInstancedStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetStaticMesh(Mesh); Look = UMaterialInstanceDynamic::Create(Mesh->GetMaterial(0), this); C->SetMaterial(0, Look); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->bAffectDistanceFieldLighting = false;
-			C->SetNumCustomDataFloats(PerMan); C->SetCullDistances(45000, 50000); C->SetWorldPositionOffsetDisableDistance(8000); C->SetupAttachment(RootComponent); C->RegisterComponent();
+			C->SetNumCustomDataFloats(PerMan); C->SetCullDistances(45000, 50000); C->SetWorldPositionOffsetDisableDistance(8000); if (FParse::Param(FCommandLine::Get(), TEXT("RallyCrowdStill"))) C->SetEvaluateWorldPositionOffset(false); C->SetupAttachment(RootComponent); C->RegisterComponent();
 		}
 		Kinds.Add(C); Looks.Add(Look);
 	}
@@ -213,11 +219,12 @@ void ARallyCrowd::Show(std::shared_ptr<const rally::Stage> Stage, ARallyWorld& W
 	// Two marshals in orange: one waves the cars off at the line, the other waits at the red board.
 	for (const auto& [Ms, Side, Out] : { TTuple<double, int32, double>(S.StartS + 1.2, 1, .9), TTuple<double, int32, double>(S.StopS() + 1.5, -1, 1.7) })
 	{
-		const int32 N = (int32)Ms; FBunch B; FOne P; const double D = Side * (S.HW[N] + Out); S.At(Ms, D, P.X, P.Z); P.Type = 7; P.Size = 1; P.Rnd = .31f; P.Y = Drawn(P.X, P.Z) - .012; double Tx, Tz; S.At(Ms - 9, 0, Tx, Tz); const FVector To = ToUE(Tx - P.X, 0, Tz - P.Z); P.Yaw = FMath::Atan2(To.Y, To.X);
+		const int32 N = (int32)Ms; FBunch B; FOne P; const double D = Side * (S.HW[N] + Out); S.At(Ms, D, P.X, P.Z); P.Type = Side > 0 ? 7 : 12; P.Size = 1; P.Rnd = Side > 0 ? .31f : .67f; P.Y = Drawn(P.X, P.Z) - .012; double Tx, Tz; S.At(Ms - 9, 0, Tx, Tz); const FVector To = ToUE(Tx - P.X, 0, Tz - P.Z); P.Yaw = FMath::Atan2(To.Y, To.X);
 		P.Wear[0] = FLinearColor(.95f, .16f, .006f); P.Wear[1] = FLinearColor(.62f, .64f, .60f); P.Wear[2] = FLinearColor(.95f, .16f, .006f) * .8f; P.Wear[3] = FLinearColor(.95f, .16f, .006f); B.X = P.X; B.Z = P.Z; B.Reach = 0; B.People.Add(P); Bunches.Add(MoveTemp(B));
 	}
 	for (const FTape& L : Lines) Tape(Bunches[L.Bunch], L.Side, L.S0, L.S1, World);
 
+	if (FParse::Param(FCommandLine::Get(), TEXT("RallyCrowdParade"))) { int32 T = UE_ARRAY_COUNT(Types); const FOne First = Bunches[0].People[0]; TArray<FOne>& L = Bunches[0].People; const FVector2D Right(FMath::Cos(First.Yaw), FMath::Sin(First.Yaw)); for (int32 I = 0; I < L.Num(); I++) { L[I].Type = --T; const double Q = (I % 7 - 3) * 1.15, B = I / 7 * 1.3; L[I].Yaw = First.Yaw; if (FString F; FParse::Value(FCommandLine::Get(), TEXT("RallyCrowdMirror="), F)) L[I].bMirror = F == TEXT("1"); L[I].X = First.X + Right.X * Q - Right.Y * B; L[I].Z = First.Z + Right.Y * Q + Right.X * B; L[I].Y = Drawn(L[I].X, L[I].Z) - .012; if (!T) { L.SetNum(I + 1); break; } } }      // test: one of each kind in rows
 	TArray<TArray<FTransform>> At; At.SetNum(Kinds.Num());
 	for (FBunch& B : Bunches) for (FOne& P : B.People) { World.KeepClear(P.X, P.Z, 1.5); P.Index = At[P.Type].Num(); At[P.Type].Add(Place(P)); if (Kinds.IsValidIndex(P.Type + 1) && Types[P.Type + 1].Rain == 2) At[P.Type + 1].Add(Place(P)); }
 	// The view to the road is free too, as people pick places from which they see something.
@@ -228,7 +235,7 @@ void ARallyCrowd::Show(std::shared_ptr<const rally::Stage> Stage, ARallyWorld& W
 	for (const FBunch& B : Bunches) for (const FOne& P : B.People) for (int32 K = P.Type; K <= P.Type + 1; K++)
 	{
 		if (!Kinds.IsValidIndex(K) || !Kinds[K] || (K > P.Type && Types[K].Rain != 2)) break;
-		float F[PerMan]; for (int32 J = 0; J < 4; J++) { FLinearColor C = P.Wear[J]; F[J * 3] = C.R; F[J * 3 + 1] = C.G; F[J * 3 + 2] = C.B; } F[12] = P.Rnd; F[13] = P.Yaw; F[14] = P.Size; Kinds[K]->SetCustomData(P.Index, MakeArrayView(F, PerMan), false);
+		float F[PerMan]; for (int32 J = 0; J < 4; J++) { FLinearColor C = P.Wear[J]; F[J * 3] = C.R; F[J * 3 + 1] = C.G; F[J * 3 + 2] = C.B; } F[12] = P.Rnd; F[13] = P.Yaw; F[14] = P.bMirror ? -P.Size : P.Size; Kinds[K]->SetCustomData(P.Index, MakeArrayView(F, PerMan), false);
 	}
 	for (UInstancedStaticMeshComponent* C : Kinds) if (C) C->MarkRenderStateDirty();
 	for (UMaterialInstanceDynamic* L : Looks) if (L) { L->SetScalarParameterValue(TEXT("Snow"), bWinter ? 1 : 0); L->SetScalarParameterValue(TEXT("Dirt"), S.Road == rally::Surf::Tarmac && !S.Mixed() ? .35f : 1); }
@@ -250,9 +257,10 @@ void ARallyCrowd::Watch(const FRallyView& V, float Dt)
 		bShownWet = bRaining; for (UMaterialInstanceDynamic* L : Looks) if (L) L->SetScalarParameterValue(TEXT("Wet"), bRaining ? 1 : 0);
 		for (int32 K = 0; K < Kinds.Num(); K++) if (Kinds[K] && Types[K].Rain) Kinds[K]->SetVisibility((Types[K].Rain == 2) == bRaining);
 	}
-	for (UMaterialInstanceDynamic* L : Looks) if (L) L->SetVectorParameterValue(TEXT("Car"), FLinearColor(V.Pos.X, V.Pos.Y, V.Pos.Z, 1));
 	// A car that leaves the road and comes at them: they step back in time, and whoever would still be in the way is not there any more.
 	double X = V.Pos.Y / 100, Z = -V.Pos.X / 100; if (TryCar > 0) { const FOne& P = Bunches[0].People[0]; X = P.X + FMath::Sin(P.Yaw) * TryCar; Z = P.Z - FMath::Cos(P.Yaw) * TryCar; }      // test: as if the car were so many metres in front of the first person
+	FVector Seen = V.Pos; float Pace = FMath::Abs(V.Speed); if (TryCar > 0) { Seen = ToUE(X, 0, Z); Seen.Z = V.Pos.Z; FParse::Value(FCommandLine::Get(), TEXT("RallyCrowdFast="), Pace); }
+	for (UMaterialInstanceDynamic* L : Looks) if (L) L->SetVectorParameterValue(TEXT("Car"), FLinearColor(Seen.X, Seen.Y, Seen.Z, 1 + Pace));
 	const float Early = Shy + FMath::Clamp(FMath::Abs(V.Speed) * .35f, 0.f, 7.f);
 	for (FBunch& B : Bunches)
 	{
@@ -268,6 +276,7 @@ void ARallyCrowd::Watch(const FRallyView& V, float Dt)
 	if (LookFrom > 0)      // picture tool: the nearest person, from so many metres away
 	{
 		const FOne* Best = nullptr; double Bd = 1e18; for (const FBunch& B : Bunches) for (const FOne& P : B.People) if (const double Q = FMath::Square(P.X - X) + FMath::Square(P.Z - Z); Q < Bd) { Bd = Q; Best = &P; }
+		if (static const bool bParade = FParse::Param(FCommandLine::Get(), TEXT("RallyCrowdParade")); bParade && Bunches[0].People.Num() > 3) Best = &Bunches[0].People[3];
 		if (!Lens) { ACameraActor* C = GetWorld()->SpawnActor<ACameraActor>(); C->GetCameraComponent()->SetFieldOfView(LookWide); C->GetCameraComponent()->bConstrainAspectRatio = false; Lens = C; }
 		if (Best) { const FVector Man = ToUE(Best->X, Best->Y, Best->Z), Way(FMath::Cos(Best->Yaw), FMath::Sin(Best->Yaw), 0); FVector At = Man + Way * LookFrom * 100; At.Z = FMath::Max(Man.Z + 130, Drawn(At.Y / 100, -At.X / 100) * 100 + 130); Lens->SetActorLocationAndRotation(At, (Man + FVector(0, 0, 95) - At).Rotation()); if (APlayerController* Pc = GetWorld()->GetFirstPlayerController(); Pc && Pc->GetViewTarget() != Lens) Pc->SetViewTarget(Lens); }
 	}
