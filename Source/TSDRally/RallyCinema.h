@@ -1,4 +1,4 @@
-// Plays the intro film in the game: by itself on the first start, and from the start menu. Any key, mouse button or wheel button ends it.
+// Plays the two films in the game: the intro by itself on the first start, and both from the start menu. Any key, mouse button or wheel button ends it.
 #pragma once
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -17,10 +17,10 @@ class URallyCinema : public UObject
 	GENERATED_BODY()
 public:
 	/// Beside the game's other loose files, so that it can also be watched and copied without the game.
-	static FString File();
-	/// Plays it if it never was. Never in test runs, unless they ask with -RallyIntro.
+	static FString File(bool bIntro);
+	/// Plays the intro if it never was. Never in test runs, unless they ask with -RallyIntro.
 	void FirstStart(ARallyGame& Game, bool bTest);
-	bool Play(ARallyGame& Game);
+	bool Play(ARallyGame& Game, bool bIntro);
 	void Stop();
 	bool Playing() const { return bOn; }
 	/// True when the film takes this key for itself.

@@ -75,9 +75,9 @@ public:
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
 	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
 	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
-	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward };
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward, DoIntro };
 	TArray<FRow> Rows() const;
-	int32 Row = 0; bool bQuit = false, bGarage = false, bShop = false, bHowTo = false;     // bHowTo: the player asks for the film
+	int32 Row = 0; bool bQuit = false, bGarage = false, bShop = false, bHowTo = false, bIntro = false;     // the last two: the player asks for a film
 	bool bStages = false, bDone = false;             // the page where the stage is chosen; the results after a stage, drawn while the car stands
 	int32 RowOf(int32 Do) const;                     // where the row with this button is, 0 if there is none
 	int32 NextId() const { return LoadAt > 0 ? NextMap : Map; }
@@ -104,7 +104,7 @@ public:
 
 	void Rebuild();                                  // same road, other car or drivetrain
 	void Pick(int32 InRow, int32 Option);            // garage: sets a row straight to one of its options
-	bool OnHowTo() const;                            // the chosen row is the film
+	bool OnFilm(int32 Do) const;                     // the chosen row is this film: DoHowTo or DoIntro
 	void Press();                                    // does what the chosen row says
 	void Turn(int32 Dir);                            // changes the chosen row's value
 	/// Once a frame: a new road is only built when the choice has stood still for a moment.

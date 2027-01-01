@@ -1,5 +1,5 @@
 // Films the game for the intro: reads a shot list, lets the car drive itself, places a camera and writes every frame and the sound to files.
-// Only runs when the game is started with -RallyFilm=<shot list>; see Tools/film/film.ps1.
+// Only runs when the game is started with -RallyFilm=<shot list>; see Tools/film/film.ps1 and Tools/film_intro/film.ps1.
 #pragma once
 #include "CoreMinimal.h"
 #include "Containers/Queue.h"
@@ -32,9 +32,12 @@ private:
 	{
 		FString Id; int32 Map = 0, Seed = 1, Level = 0, Car = 2, Style = 0, Livery = 0, Cam = 2; FString At, From, Ref; double Len = 3, Pre = 2.5, Hold = 0, S = 0, FromS = 0, RefS = 0;
 		float Dirt = 0; int32 Rain = 0; FKeys Pace, Mm, Roll, Zoom; bool bHud = false, bCalls = false, bOwn = false; FTrack Eye, Look; float Soft = 0, Lag = 0, Hand = 0, Fstop = 0;
+		// Hour: 0 day, 1 dusk, 2 night. Damage as in the settings, and Smash: what the right front corner met before the shot, in m/s. Count: the start with its countdown.
+		// Keys: what is pressed in the menus, or held down while driving instead of the auto-driver. Menu: a page of the menus to film, or "done", the card after a finish.
+		int32 Hour = 0, Damage = 0, Drive = 0, Rims = 0, Lamps = 0, Credits = -1, Row = -1; float Smash = 0; bool bCount = false; FString Menu; TArray<TPair<double, FString>> Keys, Hands;
 	};
 	ARallyGame& G; FString Out; FIntPoint Size{ 1920, 1080 }; int32 Fps = 60, Every = 1; TArray<FShot> Shots; int32 Now = -1; EPhase Phase = EPhase::Next; bool bHud = false;
-	double T = 0, Settled = 0, SettleFor = 0, Clock = 0; int32 Frame = 0, Lead = 0, Hidden = 0, Low = 0; bool bFresh = false; int32 Loaded = -1;
+	double T = 0, Settled = 0, SettleFor = 0, Clock = 0; int32 Frame = 0, Lead = 0, Hidden = 0, Low = 0, Pressed = 0; bool bFresh = false; int32 Loaded = -1;
 	std::shared_ptr<rally::Audio> Sound; TArray<float> Pcm; FString Diary; FDelegateHandle Grab;
 	TQueue<TPair<FString, FVector>> Asked; std::shared_ptr<std::atomic<int32>> Busy;
 	FVector Way = FVector::ZeroVector, Mid = FVector::ZeroVector, Seen = FVector::ZeroVector;
@@ -47,6 +50,8 @@ private:
 	void Advance(double Seconds);
 	void Begin();
 	void Pace(double Time);
+	void OpenPage();                                 // the page of the menus this shot wants
+	void Press(double Time);                         // the keys of the shot that are due
 	void Hear();
 	void EndShot();
 	void Took(int32 W, int32 H, const TArray<FColor>& Pixels);

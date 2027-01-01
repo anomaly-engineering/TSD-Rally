@@ -1,5 +1,6 @@
 #include "RallyFilm.h"
 #include "RallyDirt.h"
+#include "RallyEvent.h"
 #include "RallyGame.h"
 #include "RallyMesh.h"
 #include "RallyWorld.h"
@@ -37,7 +38,7 @@ FRallyFilm::FRallyFilm(ARallyGame& Game) : G(Game), Busy(std::make_shared<std::a
 	O->TryGetNumberField(TEXT("fps"), Fps); const TArray<TSharedPtr<FJsonValue>>* L; if (O->TryGetArrayField(TEXT("size"), L) && L->Num() == 2) Size = FIntPoint((*L)[0]->AsNumber(), (*L)[1]->AsNumber());
 	TArray<FString> Ids; Only.ParseIntoArray(Ids, TEXT(",")); for (const TSharedPtr<FJsonValue>& Q : O->GetArrayField(TEXT("shots"))) { FShot S; Read(*Q->AsObject(), S); if (Ids.IsEmpty() || Ids.Contains(S.Id)) Shots.Add(MoveTemp(S)); }
 	// Building a road takes longest, so all shots on one road are taken together.
-	Shots.StableSort([](const FShot& A, const FShot& B) { return A.Map != B.Map ? A.Map < B.Map : A.Seed != B.Seed ? A.Seed < B.Seed : A.Level != B.Level ? A.Level < B.Level : A.Rain < B.Rain; });
+	Shots.StableSort([](const FShot& A, const FShot& B) { return A.Map != B.Map ? A.Map < B.Map : A.Seed != B.Seed ? A.Seed < B.Seed : A.Level != B.Level ? A.Level < B.Level : A.Rain != B.Rain ? A.Rain < B.Rain : A.Hour < B.Hour; });
 	FApp::SetFixedDeltaTime(1.0 / Fps); FApp::SetUseFixedTimeStep(true); FRallySim& Sim = *G.Sim; T = Sim.FilmDone + .01; Sim.FilmTime = T;
 	Sim.AutoDrive = true; Sim.Cfg.DamageLevel = 0; Sim.Cfg.Computer = true; Sim.Cfg.Music = false; Sim.Cfg.AutoGearbox = true; Sim.Cfg.Drive = 0; Sim.Cfg.Volume = .8f; Sim.MakeSound(Rate); Sound = Sim.Sound;
 	auto Set = [](const TCHAR* Name, float V) { if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name)) C->Set(V, ECVF_SetByCode); };
@@ -59,8 +60,11 @@ void FRallyFilm::Read(const FJsonObject& O, FShot& S) const
 	auto Int = [&](const TCHAR* N, int32& V) { O.TryGetNumberField(N, V); }; auto Num = [](const FJsonObject& Q, const TCHAR* N, float& V) { double D; if (Q.TryGetNumberField(N, D)) V = (float)D; }; auto Str = [&](const TCHAR* N, FString& V) { O.TryGetStringField(N, V); };
 	Str(TEXT("id"), S.Id); Int(TEXT("rain"), S.Rain); Num(O, TEXT("dirt"), S.Dirt); Int(TEXT("map"), S.Map); Int(TEXT("seed"), S.Seed); Int(TEXT("level"), S.Level); Int(TEXT("car"), S.Car); Int(TEXT("style"), S.Style); Int(TEXT("livery"), S.Livery); Str(TEXT("at"), S.At); Str(TEXT("from"), S.From); Str(TEXT("ref"), S.Ref);
 	O.TryGetNumberField(TEXT("len"), S.Len); O.TryGetNumberField(TEXT("pre"), S.Pre); O.TryGetNumberField(TEXT("hold"), S.Hold); ReadKeys(O, TEXT("pace"), S.Pace); ReadKeys(O, TEXT("zoom"), S.Zoom); O.TryGetBoolField(TEXT("hud"), S.bHud); O.TryGetBoolField(TEXT("calls"), S.bCalls);
+	Int(TEXT("hour"), S.Hour); Int(TEXT("damage"), S.Damage); Int(TEXT("drive"), S.Drive); Int(TEXT("rims"), S.Rims); Int(TEXT("lamps"), S.Lamps); Int(TEXT("credits"), S.Credits); Int(TEXT("row"), S.Row); Num(O, TEXT("smash"), S.Smash); O.TryGetBoolField(TEXT("count"), S.bCount); Str(TEXT("menu"), S.Menu);
+	auto Timed = [&](const TCHAR* N, TArray<TPair<double, FString>>& K) { const TArray<TSharedPtr<FJsonValue>>* L; if (O.TryGetArrayField(N, L)) for (const TSharedPtr<FJsonValue>& Q : *L) if (const TArray<TSharedPtr<FJsonValue>>& P = Q->AsArray(); P.Num() == 2) K.Add({ P[0]->AsNumber(), P[1]->AsString() }); }; Timed(TEXT("press"), S.Keys); Timed(TEXT("hands"), S.Hands);
+	if (!S.Menu.IsEmpty()) { S.bHud = S.bOwn = true; S.Cam = 2; }
 	FString Game; if (O.TryGetStringField(TEXT("cam"), Game)) { S.bOwn = true; S.Cam = Game == TEXT("bonnet") ? 0 : Game == TEXT("driver") ? 1 : 2; return; }
-	const TSharedPtr<FJsonObject>* C; if (!O.TryGetObjectField(TEXT("cam"), C)) return; const FJsonObject& Q = **C; auto On = [](const FJsonObject& J) { FString W; J.TryGetStringField(TEXT("on"), W); return W == TEXT("car") ? 1 : W == TEXT("along") ? 2 : 0; };
+	const TSharedPtr<FJsonObject>* C; if (!O.TryGetObjectField(TEXT("cam"), C)) return; S.bOwn = false; const FJsonObject& Q = **C; auto On = [](const FJsonObject& J) { FString W; J.TryGetStringField(TEXT("on"), W); return W == TEXT("car") ? 1 : W == TEXT("along") ? 2 : 0; };
 	Q.TryGetStringField(TEXT("ref"), S.Ref); S.Eye.On = On(Q); ReadKeys(Q, TEXT("keys"), S.Eye.K); ReadKeys(Q, TEXT("mm"), S.Mm); ReadKeys(Q, TEXT("roll"), S.Roll); Num(Q, TEXT("soft"), S.Soft); Num(Q, TEXT("lag"), S.Lag); Num(Q, TEXT("hand"), S.Hand); Num(Q, TEXT("fstop"), S.Fstop); bool bInside = false; Q.TryGetBoolField(TEXT("inside"), bInside); if (bInside) S.Cam = 1;
 	S.Look.On = 1; if (Q.TryGetObjectField(TEXT("look"), C)) { S.Look.On = On(**C); ReadKeys(**C, TEXT("keys"), S.Look.K); }
 }
@@ -75,13 +79,13 @@ TArray<double> FRallyFilm::At(const FKeys& K, double Time, std::initializer_list
 	for (int32 J = 0; J < N; J++) R.Add((2 * U3 - 3 * U2 + 1) * Val(I, J) + (U3 - 2 * U2 + U) * H * Slope(I, J) + (3 * U2 - 2 * U3) * Val(I + 1, J) + (U3 - U2) * H * Slope(I + 1, J)); return R;
 }
 
-/// "start", "finish-60", "jump:2+10", "control:1", "speed:3" (where the average speed changes), "grid" or plain metres.
+/// "start", "finish-60", "jump:2+10", "control:1", "stop" (the red board), "speed:3" (where the average speed changes), "grid" or plain metres.
 double FRallyFilm::Place(const FString& What) const
 {
 	const rally::Stage& St = *G.Sim->Stage; FString W = What.Replace(TEXT(" "), TEXT("")); double More = 0; int32 I; if (W.IsNumeric()) return FCString::Atod(*W);
 	if (W.FindLastChar(TEXT('+'), I) || W.FindLastChar(TEXT('-'), I)) { More = FCString::Atod(*W.Mid(I)); W.LeftInline(I); }
 	int32 N = 1; FString Name = W, Nth; if (W.Split(TEXT(":"), &Name, &Nth)) N = FCString::Atoi(*Nth); double At = St.StartS;
-	if (Name == TEXT("grid")) At = rally::Stage::GridS; else if (Name == TEXT("finish")) At = St.FinishS; else if (Name == TEXT("control") && N >= 1 && N <= (int32)St.Controls.size()) At = St.Controls[N - 1]; else if (Name == TEXT("speed") && N >= 1 && N <= (int32)St.Casts.size()) At = St.Casts[N - 1].S;
+	if (Name == TEXT("grid")) At = rally::Stage::GridS; else if (Name == TEXT("finish")) At = St.FinishS; else if (Name == TEXT("stop")) At = St.StopS(); else if (Name == TEXT("control") && N >= 1 && N <= (int32)St.Controls.size()) At = St.Controls[N - 1]; else if (Name == TEXT("speed") && N >= 1 && N <= (int32)St.Casts.size()) At = St.Casts[N - 1].S;
 	else if (Name == TEXT("jump")) { for (const rally::Feat& F : St.Feats) if (F.Kind == rally::FK::Jump && --N == 0) { At = F.S0; break; } if (N > 0) UE_LOG(LogRallyFilm, Warning, TEXT("No such jump: %s"), *What); }
 	else if (Name != TEXT("start")) UE_LOG(LogRallyFilm, Warning, TEXT("Unknown place: %s"), *What);
 	return At + More;
@@ -100,15 +104,41 @@ FVector FRallyFilm::Road(double S, double D, double H) const
 void FRallyFilm::Advance(double Seconds) { FRallySim& Sim = *G.Sim; T += Seconds; Sim.FilmTime = T; while (Sim.FilmDone < T) FPlatformProcess::YieldThread(); Sim.ToastAt = -100; }
 void FRallyFilm::Pace(double Time) { const FShot& S = Shots[Now]; G.Sim->FilmPace = S.Hold > 0 && Time < S.Hold ? 0.f : (float)At(S.Pace, Time, { 1 })[0]; }
 
+void FRallyFilm::OpenPage()
+{
+	FRallySim& Sim = *G.Sim; const FShot& S = Shots[Now]; FString Page = S.Menu, Nth; S.Menu.Split(TEXT(":"), &Page, &Nth); Sim.Mode = ERallyMode::Menu; Sim.Row = 0;
+	if (Page == TEXT("garage")) Sim.bGarage = true; else if (Page == TEXT("shop")) { Sim.bGarage = true; Sim.OpenShop(true); } else if (Page == TEXT("stages")) Sim.bStages = true;
+	else if (Page == TEXT("controls")) { Sim.OpenControls(true); Sim.Tab = FMath::Clamp(FCString::Atoi(*Nth), 0, FRallySim::Tabs - 1); } else if (Page == TEXT("weekend")) { if (G.Event) G.Event->OpenWeekend(); } else if (Page == TEXT("results")) { if (G.Event) G.Event->OpenResults(); }
+	else if (Page == TEXT("done")) { Sim.Mode = ERallyMode::Pause; Sim.bDone = true; } else if (Page != TEXT("main")) UE_LOG(LogRallyFilm, Warning, TEXT("No such page: %s"), *S.Menu);
+	if (S.Row >= 0) Sim.Row = S.Row;
+}
+
+void FRallyFilm::Press(double Time)
+{
+	const FShot& S = Shots[Now]; FRallySim& Sim = *G.Sim; while (S.Keys.IsValidIndex(Pressed) && S.Keys[Pressed].Key <= Time) Sim.Key(FKey(*S.Keys[Pressed++].Value));
+	if (S.Hands.IsEmpty()) return; const FString* Held = nullptr; for (const TPair<double, FString>& Q : S.Hands) if (Q.Key <= Time) Held = &Q.Value;
+	// No letters before the first entry: the car drives itself until then. Left, Right, Throttle, Brake, Handbrake.
+	Sim.AutoDrive = Held == nullptr; rally::KeyboardDriver::Keys K; if (Held) { K.Left = Held->Contains(TEXT("L")); K.Right = Held->Contains(TEXT("R")); K.Up = Held->Contains(TEXT("T")); K.Down = Held->Contains(TEXT("B")); K.Space = Held->Contains(TEXT("H")); } Sim.SetKeys(K);
+}
+
 void FRallyFilm::Begin()
 {
-	FShot& S = Shots[Now]; FRallySim& Sim = *G.Sim; Sim.Mode = ERallyMode::Pause; const bool bCar = Sim.Cfg.Car != S.Car; Sim.Cfg.Car = S.Car; Sim.Cfg.Style = S.Style; Sim.Cfg.Livery = S.Livery; Sim.Cfg.CoDriver = S.bCalls; const int32 Want = S.Map * 1000000 + S.Seed * 10 + S.Level + S.Rain * 100000000; FRallyDirt::Fixed = S.Dirt; bFresh = Want != Loaded;
+	FShot& S = Shots[Now]; FRallySim& Sim = *G.Sim; 
+	// Leaves whatever page the last shot was on.
+	if (Sim.bControls) Sim.OpenControls(false); Sim.Mode = ERallyMode::Menu; for (int32 I = 0; I < 3 && G.Event && G.Event->Shows(); I++) G.Event->Key(EKeys::Escape); if (Sim.bShop) Sim.OpenShop(false); Sim.bGarage = Sim.bStages = Sim.bDone = false; Sim.Row = 0; Sim.AutoDrive = true; Sim.SetKeys({}); Sim.Cfg.Music = false; Pressed = 0;
+	Sim.Mode = ERallyMode::Pause; const bool bCar = Sim.Cfg.Car != S.Car || Sim.Cfg.Drive != S.Drive, bLight = Sim.Cfg.Hour != S.Hour; Sim.Cfg.Drive = S.Drive; Sim.Cfg.Hour = S.Hour; Sim.Cfg.DamageLevel = S.Damage; Sim.Cfg.Wheels = S.Rims; Sim.Cfg.Lamps = S.Lamps; if (S.Credits >= 0) Sim.Cfg.Credits = S.Credits; Sim.bPayAll = S.Menu == TEXT("done"); Sim.Cfg.Car = S.Car; Sim.Cfg.Style = S.Style; Sim.Cfg.Livery = S.Livery; Sim.Cfg.CoDriver = S.bCalls; const int32 Want = S.Map * 1000000 + S.Seed * 10 + S.Level + S.Rain * 100000000; FRallyDirt::Fixed = S.Dirt; bFresh = Want != Loaded;
 	if (bFresh) { Loaded = Want; Sim.Cfg.Level = S.Level; Sim.Cfg.Weather = S.Rain; Sim.Load(S.Map, S.Seed); } else if (bCar) Sim.Rebuild(); else Sim.Restart();
-	S.S = Place(S.At); S.RefS = S.Ref.IsEmpty() ? S.S : Place(S.Ref); if (!S.From.IsEmpty()) Sim.Jump(Place(S.From)); Advance(.02);
+	S.S = Place(S.At); S.RefS = S.Ref.IsEmpty() ? S.S : Place(S.Ref); if (!S.From.IsEmpty()) Sim.Jump(Place(S.From));
+	if (S.bCount)
+	{
+		// Only a game that is not being filmed counts down. The simulation's clock may have run on meanwhile, so the film's clock follows it.
+		Sim.FilmTime = -1; Sim.Restart(); FPlatformProcess::Sleep(.02f); T = Sim.FilmDone + .2; Sim.FilmTime = T; while (Sim.FilmDone < T) FPlatformProcess::YieldThread(); T = Sim.FilmDone;
+	}
+	Advance(.02); const bool bDrives = S.Menu.IsEmpty() && !S.bCount;
 	// Everything before the shot is driven at once, without pictures, up to the moment the lead-in starts.
-	Sim.Mode = ERallyMode::Run; Pace(-1); if (S.Hold > 0) Sim.FilmPace = 0; const double Sooner = T; FRallyView V = Sim.View(); while (V.S < S.S - FMath::Max(V.Speed, S.Hold > 0 ? 0.f : 3.f) * S.Pre - .5 && T - Sooner < 900) { Advance(.05); V = Sim.View(); }
+	Sim.Mode = ERallyMode::Run; Pace(-1); if (S.Hold > 0) Sim.FilmPace = 0; const double Sooner = T; FRallyView V = Sim.View(); if (S.Menu == TEXT("done")) while (!V.Stopped && T - Sooner < 900) { Advance(.05); V = Sim.View(); } while (bDrives && V.S < S.S - FMath::Max(V.Speed, S.Hold > 0 ? 0.f : 3.f) * S.Pre - .5 && T - Sooner < 900) { Advance(.05); V = Sim.View(); }
 	if (T - Sooner >= 900) UE_LOG(LogRallyFilm, Error, TEXT("%s: the car never got there"), *S.Id);
-	Sound->Say(nullptr); Sim.Mode = ERallyMode::Pause; Advance(.005); Sim.Camera = S.Cam; Clock = -S.Pre; Way = Mid = Seen = FVector::ZeroVector; Pcm.Reset(); Frame = Lead = Hidden = Low = 0; Settled = FPlatformTime::Seconds(); SettleFor = bFresh ? 14 : 5; Phase = EPhase::Settle;
+	Sound->Say(nullptr); Sim.Mode = ERallyMode::Pause; if (S.Smash > 0) Sim.Smash(S.Smash); Advance(.005); if (!S.Menu.IsEmpty()) OpenPage(); Sim.Camera = S.Cam; Clock = -S.Pre; Way = Mid = Seen = FVector::ZeroVector; Pcm.Reset(); Frame = Lead = Hidden = Low = 0; Settled = FPlatformTime::Seconds(); SettleFor = bFresh || bLight ? 14 : 5; Phase = EPhase::Settle;
 	if (Every > 1) SettleFor *= .7;
 	UE_LOG(LogRallyFilm, Display, TEXT("%s: %s at %.0f m of %.0f, %.0f km/h, %.1f s late"), *S.Id, UTF8_TO_TCHAR(Sim.Stage->Name.c_str()), V.S, Sim.Stage->FinishS, V.Speed * 3.6, V.Late);
 }
@@ -131,12 +161,12 @@ void FRallyFilm::Step(float)
 #if WITH_EDITOR
 		if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling() && FPlatformTime::Seconds() - Settled < 240) bWait = true;
 #endif
-		if (bWait) return; Sim.Mode = ERallyMode::Run; Phase = EPhase::Lead;
+		if (!Shots[Now].Menu.IsEmpty()) bHud = true; if (bWait) return; if (Shots[Now].Menu.IsEmpty()) Sim.Mode = ERallyMode::Run; Phase = EPhase::Lead;
 	}
-	const FShot& S = Shots[Now]; Pace(Clock); Advance(1.0 / Fps);
+	const FShot& S = Shots[Now]; Pace(Clock); Press(Clock); Advance(1.0 / Fps); const bool bTimed = S.Hold > 0 || S.bCount || !S.Menu.IsEmpty();
 	if (Phase == EPhase::Lead)
 	{
-		Hear(); Lead++; const FRallyView V = Sim.View(); if (S.Hold > 0 ? Lead < S.Pre * Fps : V.S < S.S) { Clock = S.Hold > 0 ? -S.Pre + (double)Lead / Fps : -(S.S - V.S) / FMath::Max(3.f, V.Speed); if (Lead < 30 * Fps) return; }
+		Hear(); Lead++; const FRallyView V = Sim.View(); if (!S.Menu.IsEmpty()) bHud = true; if (bTimed ? Lead < S.Pre * Fps : V.S < S.S) { Clock = bTimed ? -S.Pre + (double)Lead / Fps : -(S.S - V.S) / FMath::Max(3.f, V.Speed); if (Lead < 30 * Fps) return; }
 		Phase = EPhase::Roll; Clock = 0;
 	}
 	else Clock = (double)Frame / Fps;

@@ -304,7 +304,7 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 	Add(TEXT("Radio"), Cfg.Music ? Str(rally::Radio::StationName(Cfg.Station)) : FString(TEXT("Off")), DoRadio);
 	Add(TEXT("Damage"), Cfg.DamageLevel == 0 ? TEXT("Off") : Cfg.DamageLevel == 1 ? TEXT("Looks only") : TEXT("Realistic"), DoDamage);
 	Add(TEXT("Controls and options"), TEXT(""), DoControls); Add(TEXT("Quit game"), TEXT(""), DoQuit);
-	Add(TEXT("How to play"), TEXT(""), DoHowTo); return R;      // stays last: it is drawn beside the first row
+	Add(TEXT("How to play"), TEXT(""), DoHowTo); Add(TEXT("Watch intro"), TEXT(""), DoIntro); return R;      // the films stay last: they are drawn beside the first row
 }
 int32 FRallySim::RowOf(int32 Do) const { return FMath::Max(0, Rows().IndexOfByPredicate([Do](const FRow& Q) { return Q.Do == Do; })); }
 
@@ -327,7 +327,7 @@ FRallySim::FBrief FRallySim::Brief() const
 	B.Lines.Add(Cfg.Hour == 0 ? TEXT("Daylight.") : Cfg.Hour == 1 ? TEXT("Dusk: low light and long shadows, with the headlights on.") : TEXT("Night: you only see what your headlights reach, so listen to your co-driver.")); return B;
 }
 
-bool FRallySim::OnHowTo() const { if (Mode != ERallyMode::Menu || bGarage || bControls || bStages) return false; const TArray<FRow> R = Rows(); return R.IsValidIndex(Row) && R[Row].Do == DoHowTo; }
+bool FRallySim::OnFilm(int32 Do) const { if (Mode != ERallyMode::Menu || bGarage || bControls || bStages) return false; const TArray<FRow> R = Rows(); return R.IsValidIndex(Row) && R[Row].Do == Do; }
 
 void FRallySim::Press()
 {
@@ -363,6 +363,7 @@ void FRallySim::Press()
 	case DoBack: bStages = false; Row = RowOf(DoStages); break;
 	case DoControls: OpenControls(true); break;
 	case DoHowTo: bHowTo = true; break;
+	case DoIntro: bIntro = true; break;
 	case DoQuit: bQuit = true; break;
 	default: Turn(1);
 	}
@@ -547,7 +548,7 @@ FString FRallySim::ControlHelp() const
 
 void FRallySim::Turn(int32 Dir)
 {
-	if (OnHowTo()) { Row = 0; return; } const bool bMain = Mode == ERallyMode::Menu && !bGarage && !bControls && !bStages; if (bMain && Row == 0) { Row = Rows().Num() - 1; return; }      // the film stands beside the first row
+	const bool bMain = Mode == ERallyMode::Menu && !bGarage && !bControls && !bStages; const int32 Films = Rows().Num() - 2; if (bMain && (Row == 0 || Row >= Films)) { const int32 At = (Row == 0 ? 0 : Row - Films + 1) + Dir; Row = At % 3 == 0 ? 0 : At < 0 ? Films + 1 : Films + At - 1; return; }      // the two films stand beside the first row
 	if (const int32 C = bMain ? RowOf(DoControls) : 0; bMain && Row >= C) { Row = Row == C ? C + 1 : C; return; }      // these two stand side by side
 	if (bControls)
 	{
@@ -670,7 +671,7 @@ bool FRallySim::Press(const FKey& K)
 	}
 	if (Mode != ERallyMode::Run)
 	{
-		if (K == EKeys::Down && OnHowTo()) Row = 0; const int32 N = Rows().Num(); if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; if (bShop) { bSure = false; Note.Reset(); } return true; }
+		const int32 N = Rows().Num(); if (OnFilm(DoHowTo) || OnFilm(DoIntro)) Row = K == EKeys::Down ? 0 : K == EKeys::Up ? N - 2 : Row; else if (K == EKeys::Up && Row == 0 && N > 1 && Rows()[N - 1].Do == DoIntro) Row = N - 1; if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; if (bShop) { bSure = false; Note.Reset(); } return true; }
 		if (K == EKeys::Left || K == EKeys::Right) { Turn(K == EKeys::Left ? -1 : 1); return true; } if (K == EKeys::Enter) { Press(); return true; }
 	}
 	if (bShop && Mode == ERallyMode::Menu && K == EKeys::Escape) { OpenShop(false); return true; }

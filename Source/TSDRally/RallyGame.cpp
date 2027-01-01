@@ -268,6 +268,7 @@ const TCHAR* Help(int32 Row, const FRallySim& S)
 	case FRallySim::DoDamage: return S.Cfg.DamageLevel == 0 ? TEXT("Crashes leave no mark.") : S.Cfg.DamageLevel == 1 ? TEXT("Crashes show on the car but it drives as before.") : TEXT("Bent steering, punctures and leaks change how it drives. Restarting repairs it.");
 	case FRallySim::DoControls: return TEXT("See every key and wheel button, and change them.");
 	case FRallySim::DoHowTo: return TEXT("A short film: what a time-speed-distance rally is and how it is scored.");
+	case FRallySim::DoIntro: return TEXT("The intro film: the places, the cars and everything else there is to do.");
 	default: return TEXT("");
 	}
 }
@@ -514,8 +515,8 @@ void ARallyHud::Paint()
 		{
 			const float All = Wd, Sw = Wd - 200 * U; const bool On = S.Row == 0; const float Ht = 112 * U, Z = 80 * U; Plate(X, Y, Sw, Ht, 20 * U, On ? Amber : Card); if (!On) Rim(X, Y, Sw, Ht, 20 * U, 2.4f * U, FLinearColor(1, .47f, .05f, .8f)); Plate(X + 16 * U, Y + 16 * U, Z, Z, Z / 2, On ? Ink : Amber); Icon(IcPlay, X + 16 * U + Z * .24f, Y + 16 * U + Z * .22f, Z * .56f, On ? Amber : Ink);
 			Text(R[0].Name, X + 120 * U, Y + 10 * U, 48, On ? Ink : White); Text(S.Waiting() ? FString(TEXT("Building the stage...")) : Name + TEXT(",  ") + Long, X + 121 * U, Y + 66 * U, 27, On ? InkSoft : Dim); Hit(TEXT("Row"), 0, X, Y, Sw, Ht); if (Over(X, Y, Sw, Ht)) G->Sim->Row = 0;
-				// Beside it, for whoever is new to this: the film.
-				if (const int32 Ht2 = R.IndexOfByPredicate([](const FRallySim::FRow& Q) { return Q.Do == FRallySim::DoHowTo; }); Ht2 >= 0) { const float Fx = X + Sw + 8 * U, Fw = All - Sw - 8 * U; const bool Of = S.Row == Ht2; Plate(Fx, Y, Fw, Ht, 20 * U, Of ? Amber : Card); Rim(Fx + Fw / 2 - 27 * U, Y + 15 * U, 54 * U, 40 * U, 9 * U, 3 * U, Of ? Ink : Amber); Icon(IcPlay, Fx + Fw / 2 - 11 * U, Y + 24 * U, 22 * U, Of ? Ink : Amber); Text(R[Ht2].Name, Fx + Fw / 2, Y + 64 * U, 29, Of ? Ink : White, .5f); Hit(TEXT("Row"), Ht2, Fx, Y, Fw, Ht); if (Over(Fx, Y, Fw, Ht)) G->Sim->Row = Ht2; }
+				// Beside it the films: how to play for whoever is new to this, and the intro.
+				for (const int32 Do : { (int32)FRallySim::DoHowTo, (int32)FRallySim::DoIntro }) if (const int32 Ht2 = R.IndexOfByPredicate([Do](const FRallySim::FRow& Q) { return Q.Do == Do; }); Ht2 >= 0) { const float Fw = All - Sw - 8 * U, Fx = X + Sw + 8 * U + (Do == FRallySim::DoIntro ? Fw + 8 * U : 0); const bool Of = S.Row == Ht2; Plate(Fx, Y, Fw, Ht, 20 * U, Of ? Amber : Card); Rim(Fx + Fw / 2 - 27 * U, Y + 15 * U, 54 * U, 40 * U, 9 * U, 3 * U, Of ? Ink : Amber); Icon(IcPlay, Fx + Fw / 2 - 11 * U, Y + 24 * U, 22 * U, Of ? Ink : Amber); Text(R[Ht2].Name, Fx + Fw / 2, Y + 64 * U, 29, Of ? Ink : White, .5f); Hit(TEXT("Row"), Ht2, Fx, Y, Fw, Ht); if (Over(Fx, Y, Fw, Ht)) G->Sim->Row = Ht2; }
 				Y += Ht + 12 * U;
 		}
 		const float Ht = 66 * U, Gap = 8 * U; auto IconOf = [](int32 Do) { return Do == FRallySim::DoGarage ? IcCar : Do == FRallySim::DoStages ? IcPin : Do == FRallySim::DoEvent ? IcSpeed : Do == FRallySim::DoResults ? IcTick : Do == FRallySim::DoCoDriver ? IcTalk : Do == FRallySim::DoRadio ? IcRadio : Do == FRallySim::DoDamage ? IcCrash : IcPlay; }; const int32 Tail = S.RowOf(FRallySim::DoControls); for (int32 I = 1; I < Tail; I++, Y += Ht + Gap) Item(I, IconOf(R[I].Do), R[I].Name, R[I].Value, X, Y, Wd, Ht, R[I].Do >= FRallySim::DoCoDriver && R[I].Do <= FRallySim::DoDamage);

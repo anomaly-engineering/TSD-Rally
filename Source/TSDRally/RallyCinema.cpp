@@ -21,18 +21,18 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogRallyCinema, Log, All);
 
-FString URallyCinema::File() { return FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Rally/Film/TSD Rally - How to play.mp4")); }
+FString URallyCinema::File(bool bIntro) { return FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Rally/Film") / (bIntro ? TEXT("TSD Rally - Intro.mp4") : TEXT("TSD Rally - How to play.mp4"))); }
 
 void URallyCinema::FirstStart(ARallyGame& Game, bool bTest)
 {
 	if (bTest ? !FParse::Param(FCommandLine::Get(), TEXT("RallyIntro")) : (bool)Game.Sim->Cfg.IntroSeen) return;
 	// Remembered at once: if this PC cannot play it, the game must not try again on every start.
-	if (Play(Game) && !bTest) { Game.Sim->Cfg.IntroSeen = true; Game.Sim->Cfg.Save(); }
+	if (Play(Game, true) && !bTest) { Game.Sim->Cfg.IntroSeen = true; Game.Sim->Cfg.Save(); }
 }
 
-bool URallyCinema::Play(ARallyGame& Game)
+bool URallyCinema::Play(ARallyGame& Game, bool bIntro)
 {
-	if (bOn) return true; const FString F = File(); if (!FPaths::FileExists(F)) { UE_LOG(LogRallyCinema, Display, TEXT("No film at %s"), *F); return false; }
+	if (bOn) return true; const FString F = File(bIntro); if (!FPaths::FileExists(F)) { UE_LOG(LogRallyCinema, Display, TEXT("No film at %s"), *F); return false; }
 	if (!Player)
 	{
 		Player = NewObject<UMediaPlayer>(this); Player->PlayOnOpen = true; Player->SetLooping(false); Player->OnMediaOpenFailed.AddDynamic(this, &URallyCinema::Failed); Player->OnEndReached.AddDynamic(this, &URallyCinema::Ended);
@@ -43,7 +43,7 @@ bool URallyCinema::Play(ARallyGame& Game)
 	bOn = true; bShown = bDone = false; Since = FPlatformTime::Seconds(); Ticks = Late = 0; Took = 0; Slow = Loud = 0; Held.Reset(); Sound->SetVolumeMultiplier(0); Told = 0; Sound->Start();
 	if (!Player->OpenFile(F)) { UE_LOG(LogRallyCinema, Warning, TEXT("The film cannot be opened")); Stop(); return false; }
 	// The stage behind it need not be drawn meanwhile.
-	if (GEngine && GEngine->GameViewport && !Game.Vr->On()) GEngine->GameViewport->bDisableWorldRendering = true; UE_LOG(LogRallyCinema, Display, TEXT("The film starts")); return true;
+	if (GEngine && GEngine->GameViewport && !Game.Vr->On()) GEngine->GameViewport->bDisableWorldRendering = true; UE_LOG(LogRallyCinema, Display, TEXT("The film starts: %s"), *FPaths::GetBaseFilename(F)); return true;
 }
 
 void URallyCinema::Stop()
@@ -64,7 +64,7 @@ bool URallyCinema::Key(const FInputKeyEventArgs& Args)
 
 void URallyCinema::Step(ARallyGame& Game, float Dt)
 {
-	FRallySim& Sim = *Game.Sim; if (Sim.bHowTo) { Sim.bHowTo = false; Play(Game); } if (!bOn) return;
+	FRallySim& Sim = *Game.Sim; if (Sim.bHowTo || Sim.bIntro) { const bool bIntro = Sim.bIntro; Sim.bHowTo = Sim.bIntro = false; Play(Game, bIntro); } if (!bOn) return;
 	const double Age = FPlatformTime::Seconds() - Since; if (Player->IsPlaying() && Player->GetTime().GetTotalSeconds() > .02) bShown = true;
 	if (bShown && Age > 2) { Ticks++; Slow = FMath::Max(Slow, Dt); Late += Dt > 1.f / 60 ? 1 : 0; Took += Dt; }
 	if (bDone || (!bShown && Age > 6)) { if (!bShown) UE_LOG(LogRallyCinema, Warning, TEXT("No picture came, so on to the menu")); Stop(); return; }
