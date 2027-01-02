@@ -79,7 +79,7 @@ public:
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
 	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
 	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
-	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward, DoIntro, DoFree };
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward, DoIntro, DoFree, DoTune, DoPlain };
 	TArray<FRow> Rows() const;
 	int32 Row = 0; bool bQuit = false, bGarage = false, bShop = false, bHowTo = false, bIntro = false;     // the last two: the player asks for a film
 	bool bStages = false, bDone = false;             // the page where the stage is chosen; the results after a stage, drawn while the car stands
@@ -129,6 +129,9 @@ public:
 	int32 Shown(int32 Shelf) const { return Try[Shelf] >= 0 ? Try[Shelf] : Worn(Shelf); }
 	TArray<int32> OwnedPaints() const;
 	bool Cheapest(int32& Shelf, int32& I) const;     // the cheapest thing that is not owned yet
+	/// The tuning page of the garage. Each vehicle type keeps its own setup.
+	bool bTune = false; void OpenTune(bool bOpen); void SetTune(const rally::Tune& T); rally::Tune Setup() const { rally::Tune T; T.Unpack(Cfg.Tuned[Cfg.Car][0], Cfg.Tuned[Cfg.Car][1]); return T; }
+	static FString TuneValue(const rally::CarSpec& C, int32 I, int32 Step); FString TuneHelp() const;
 	void OpenShop(bool bOpen); FString ShopHelp() const;
 	class FRallyEvent* Event = nullptr;              // the rally weekend, if there is one; owned by ARallyGame
 	void Play(int32 Id, int32 Seed) { LoadAt = 0; bGarage = bShop = bStages = bFree = false; Load(Id, Seed); Row = 0; Mode = ERallyMode::Run; }      // builds this very road and starts on it

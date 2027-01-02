@@ -38,7 +38,22 @@ static std::vector<CarSpec> MakeCars()
 }
 const std::vector<CarSpec>& CarSpec::All() { static const std::vector<CarSpec> cars = MakeCars(); return cars; }
 
-Car::Car(const Stage& st, int kind, Axles drive) : Spec(CarSpec::All()[kind]), St(st), Driven(drive)
+CarSpec CarSpec::With(const Tune& t) const
+{
+    CarSpec c = *this; if (t.Plain()) return c; auto v = [&t](int i) { return (float)t.V[i]; };
+    const float up = 0.01f * v(Tune::Height); c.HubY0 -= up; c.RideY += up;
+    c.SpringF *= 1 + 0.08f * v(Tune::SpringF); c.SpringR *= 1 + 0.08f * v(Tune::SpringR); c.PreF = (SpringF - c.SpringF) * StaticF; c.PreR = (SpringR - c.SpringR) * StaticR;
+    c.Damp *= 1 + 0.08f * v(Tune::Damp); c.BarF *= 1 + 0.15f * v(Tune::BarF); c.BarR *= 1 + 0.15f * v(Tune::BarR);
+    c.CamF = 0.3f * v(Tune::CamberF); c.CamR = 0.3f * v(Tune::CamberR); c.ToeF = 0.0017453f * v(Tune::ToeF); c.ToeR = 0.0017453f * v(Tune::ToeR);
+    const float all = BrakeF + BrakeR, front = BrakeF / all + 0.015f * v(Tune::Brakes); c.BrakeF = all * front; c.BrakeR = all * (1 - front); c.Final *= 1 + 0.03f * v(Tune::Final);
+    //                                 gravel tarmac grass  snow   ice    sand
+    static const float kinds[4][6] = { { 1, 1, 1, 1, 1, 1 }, { 1.05f, 0.95f, 1.03f, 0.98f, 0.97f, 1.05f }, { 0.88f, 1.07f, 0.85f, 0.80f, 0.90f, 0.86f }, { 0.96f, 0.90f, 0.98f, 1.08f, 1.15f, 0.94f } };
+    // Soft tyres spread out on loose ground but roll worse and answer later. On tarmac either way costs a little.
+    const float p = v(Tune::Pressure); for (int i = 0; i < 6; i++) c.Grip[i] = kinds[t.V[Tune::Tyres]][i] * (i == (int)Surf::Tarmac ? 1 - 0.004f * std::abs(p) : 1 - 0.006f * p);
+    c.Slack = 1 - 0.05f * p; c.RollK = 1 - 0.05f * p; c.Firm = 1 + 0.05f * p; return c;
+}
+
+Car::Car(const Stage& st, int kind, Axles drive, const Tune& tune) : Spec(CarSpec::All()[kind].With(tune)), St(st), Driven(drive)
 {
     for (int i = 0; i < 4; i++) { Wh[i].Front = i < 2; Wh[i].X = (i & 1) == 0 ? -Spec.WheelX : Spec.WheelX; Wh[i].Z = i < 2 ? Spec.WheelF : Spec.WheelR; }
     Reset(Stage::GridS);
@@ -84,19 +99,19 @@ void Car::Step(float dt, const Controls& c)
     for (int i = 0; i < 4; i++)
     {
         const Damage::Corner& bent = Harm.Corners[i]; const bool hurt = Harm.Drives(); const float flat = hurt ? bent.Flat : 0, Radius = Spec.Radius - 0.045f * flat;
-        Wheel& w = Wh[i]; w.Steer = (w.Front ? LockAt(Clampf(c.Steer, -1, 1)) : 0) + (hurt ? bent.Toe : 0);
+        Wheel& w = Wh[i]; w.Steer = (w.Front ? LockAt(Clampf(c.Steer, -1, 1)) : 0) + (hurt ? bent.Toe : 0) + (w.X < 0 ? 1 : -1) * (w.Front ? Spec.ToeF : Spec.ToeR);
         Vec3 rh = Right * w.X + Up * (Spec.HubY0 + w.C) - Fwd * w.Z;
         double hx = Px + rh.X, hz = Pz + rh.Z, hy = Py + rh.Y, g0 = St.Height(hx, hz, w.Ct); const double e = 0.12;
         const double h1 = St.Height(hx + e, hz, skip), h2 = St.Height(hx - e, hz, skip), h3 = St.Height(hx, hz + e, skip), h4 = St.Height(hx, hz - e, skip), gx = (h1 - h2) / (2 * e), gz = (h3 - h4) / (2 * e);
         g0 += 0.5 * ((h1 + h2 + h3 + h4) / 4 - g0);              // a tyre rests on a patch and not on a point, so it rolls over small stones instead of hopping
         Vec3 n = Normalize(Vec3((float)-gx, 1, (float)-gz)); float pen = (float)(g0 + Radius - hy) * n.Y; w.Ground = pen > 0;
         float penV = Clampf((pen - w.PrevPen) / dt, -4, 4); w.PrevPen = pen;
-        w.Fz = pen > 0 ? Clampf(190000 * pen + (pen > 0.055f ? 500000 * (pen - 0.055f) : 0) + 420 * penV, 0, 45000) : 0;
+        w.Fz = pen > 0 ? Clampf(190000 * Spec.Firm * pen + (pen > 0.055f ? 500000 * (pen - 0.055f) : 0) + 420 * penV, 0, 45000) : 0;
         if (pen > 0.16f) Py += pen - 0.16;
         anyGround |= w.Ground;
 
         // suspension (independent of the tyre)
-        float other = Wh[i ^ 1].C, k = w.Front ? Spec.SpringF : Spec.SpringR, f = k * w.C + (w.Front ? Spec.BarF : Spec.BarR) * (w.C - other);
+        float other = Wh[i ^ 1].C, k = w.Front ? Spec.SpringF : Spec.SpringR, pre = w.Front ? Spec.PreF : Spec.PreR, hold = pre < 0 ? std::max(k * w.C + pre, std::min(0.0f, k * w.C)) : k * w.C + pre, f = hold + (w.Front ? Spec.BarF : Spec.BarR) * (w.C - other);
         f += Spec.Damp * (hurt ? 1 - 0.8f * bent.Tired : 1) * (w.Cv > 0 ? (w.Cv < 0.35f ? 4000 * w.Cv : 1400 + 1700 * (w.Cv - 0.35f)) : 4300 * w.Cv);
         if (w.C > Travel - 0.04f) { float q = w.C - Travel + 0.04f; f += 90000 * q + 2.2e6f * q * q + 1500 * w.Cv; }
         if (w.C < Travel - 0.03f) bottomed[i] = false; else if (!bottomed[i] && w.C > Travel - 0.01f) { bottomed[i] = true; Harm.Bottom(i, w.Cv); }
@@ -109,19 +124,25 @@ void Car::Step(float dt, const Controls& c)
         // tyre
         Vec3 rc = rh - Up * (Radius - Clampf(pen, 0, 0.05f)), vp = V + Cross(Wv, rc); float sn = std::sin(w.Steer), cs = std::cos(w.Steer);
         Vec3 fd = Fwd * cs + Right * sn; fd = Normalize(fd - n * Dot(fd, n)); Vec3 rd = Cross(fd, n);
-        float vx = Dot(vp, fd), vy = Dot(vp, rd), av = std::abs(vx), vsx = w.W * Radius - vx, vsy = -vy; const float Lx = 0.17f, Ly = 0.26f;
+        float vx = Dot(vp, fd), vy = Dot(vp, rd), av = std::abs(vx), vsx = w.W * Radius - vx, vsy = -vy; const float Lx = 0.17f * Spec.Slack, Ly = 0.26f * Spec.Slack;
         w.Sx = (w.Sx + dt * vsx / Lx) / (1 + dt * av / Lx); w.Sy = (w.Sy + dt * vsy / Ly) / (1 + dt * av / Ly);
         float nx = w.Sx / w.Ct.Px, ny = w.Sy / w.Ct.Py, rho = std::sqrt(nx * nx + ny * ny);
         if (rho > 6) { w.Sx *= 6 / rho; w.Sy *= 6 / rho; nx *= 6 / rho; ny *= 6 / rho; rho = 6; }
         w.Rho = w.Ground ? rho : 0;
         float curve = rho < 1 ? rho * (1.5f - 0.5f * rho * rho) : w.Ct.Slide + (1 - w.Ct.Slide) * std::exp(-(rho - 1) * 0.9f);
         float rear = w.Ct.Type == Surf::Gravel ? 0.98f : w.Ct.Type == Surf::Grass ? 1.03f : w.Ct.Type == Surf::Tarmac ? 1.06f : 1.01f;
-        float mu = w.Ct.Mu * (w.Front ? 1 : rear) * Clampf(1 - 0.06f * (w.Fz / 3500 - 1), 0.6f, 1.08f) * (1 - 0.42f * flat), lim = mu * w.Fz;
+        float mu = w.Ct.Mu * Spec.Grip[(int)w.Ct.Type] * (w.Front ? 1 : rear) * Clampf(1 - 0.06f * (w.Fz / 3500 - 1), 0.6f, 1.08f) * (1 - 0.42f * flat), lim = mu * w.Fz;
         float m = rho > 1e-5f ? lim * curve / rho : lim * 1.5f, slow = 1 / (1 + av * 0.6f);
         float fx = m * nx + 700 * slow * Clampf(vsx, -1, 1), fy = m * ny + 1400 * slow * Clampf(vsy, -1, 1);
         float mag = std::sqrt(fx * fx + fy * fy); if (mag > lim) { fx *= lim / mag; fy *= lim / mag; }
+        if (const float cam = w.Front ? Spec.CamF : Spec.CamR; cam != 0)
+        {
+            // Leaning in helps the outer wheel once the body rolls, and costs braking and traction on the straight. Everything is measured against the standard setting.
+            const float was = -1.5f + 40 * (w.C - other) / (2 * Spec.WheelX), now = was + cam; auto side = [](float a) { return 1 - 0.015f * std::min(16.0f, (a + 0.5f) * (a + 0.5f)); }; auto along = [](float a) { return 1 - 0.004f * std::min(25.0f, a * a); };
+            fy *= side(now) / side(was); fx *= along(now) / along(was);
+        }
         w.Fx = fx; w.Fy = fy;
-        float roll = (w.Ct.Roll + 0.045f * flat) * w.Fz * Clampf(vx, -1, 1);
+        float roll = (w.Ct.Roll * Spec.RollK + 0.045f * flat) * w.Fz * Clampf(vx, -1, 1);
         Vec3 tilt = n - Up * Dot(n, Up); float tl = tilt.Length(); if (tl > 0.35f) tilt *= 0.35f / tl;
         Vec3 fc = fd * (fx - roll) + rd * fy + tilt * w.Fz; F += fc; T += Cross(rc, fc);
         if (w.Front)

@@ -225,6 +225,7 @@ template <class S, class F> void Fields(S& s, F f)
     f("Drive", s.Drive); f("Level", s.Level); f("Computer", s.Computer); f("Station", s.Station); f("Music", s.Music); f("MusicVolume", s.MusicVolume); f("Damage", s.Damage); f("Style", s.Style); f("Livery", s.Livery); f("DamageLevel", s.DamageLevel); f("FfbOn", s.FfbOn); f("FfbMeasured", s.FfbChecked); f("Weather", s.Weather); f("Hour", s.Hour); f("PadSteer", s.PadSteer); f("PadRumble", s.PadRumble); f("Vr", s.Vr); f("VrLevel", s.VrLevel); f("VrQuality", s.VrQuality); f("VrSharp", s.VrSharp); f("Miles", s.Miles);
     f("IntroFilmSeen", s.IntroSeen);      // another name than for the first film, so that everybody sees the new one once
     f("Wheels", s.Wheels); f("Lamps", s.Lamps); f("Credits", s.Credits); f("StagesDone", s.StagesDone);
+    { static const char* const Names[5][2] = { { "TuneCoupe1", "TuneCoupe2" }, { "TuneSuv1", "TuneSuv2" }, { "TuneHatch1", "TuneHatch2" }, { "TuneTruck1", "TuneTruck2" }, { "TuneBuggy1", "TuneBuggy2" } }; for (int i = 0; i < 5; i++) for (int j = 0; j < 2; j++) f(Names[i][j], s.Tuned[i][j]); }
     f("OwnPaints", s.OwnPaints); f("OwnWheels", s.OwnWheels); f("OwnLamps", s.OwnLamps);
 }
 template <class B, class F> void BindingFields(B& b, F f)

@@ -20,6 +20,18 @@ struct Wheel
 };
 
 struct TorquePoint { float Rpm, Nm; };
+/// What the player set up on a car, in steps from -5 to 5 with 0 as it came. Tyres is a choice from 0 to 3.
+struct Tune
+{
+    enum What { Height, SpringF, SpringR, Damp, BarF, BarR, CamberF, CamberR, ToeF, ToeR, Brakes, Final, Tyres, Pressure, Count };
+    int V[Count] = {};
+    static constexpr int Least(int i) { return i == Tyres ? 0 : -5; }
+    static constexpr int Most(int i) { return i == Tyres ? 3 : 5; }
+    bool Plain() const { for (int v : V) if (v) return false; return true; }
+    /// Seven settings in each of two whole numbers, for the settings file. 0 is a car as it came.
+    void Unpack(int a, int b) { for (int i = 0; i < Count; i++) { int q = (i < 7 ? a : b) >> (i % 7 * 4) & 15; q = q > 7 ? q - 16 : q; V[i] = q < Least(i) ? Least(i) : q > Most(i) ? Most(i) : q; } }
+    int Pack(int half) const { int o = 0; for (int i = 0; i < 7; i++) o |= (V[half * 7 + i] & 15) << (i * 4); return o; }
+};
 /// Everything that differs between the cars. Lengths in metres, masses in kg.
 struct RALLYCORE_API CarSpec
 {
@@ -30,6 +42,9 @@ struct RALLYCORE_API CarSpec
     Vec3 Inertia{ 1700, 2000, 560 }, BodyScale{ 1, 1, 1 }; float BodyY = 0, BodyR = 0.85f, BodyStep = 1.15f;
     std::vector<float> Ratios{ 3.0f, 2.12f, 1.60f, 1.27f, 1.04f, 0.87f };
     std::vector<TorquePoint> Torque{ { 0, 80 }, { 1000, 150 }, { 2000, 255 }, { 3000, 400 }, { 4000, 470 }, { 5000, 465 }, { 6000, 430 }, { 7000, 375 }, { 7800, 310 }, { 8500, 100 } };
+    // Only a tuned car has anything else here. Pre: keeps the car at its height on other springs [N]. Camber in degrees against standard, toe in radians, in is +.
+    float PreF = 0, PreR = 0, CamF = 0, CamR = 0, ToeF = 0, ToeR = 0, Slack = 1, RollK = 1, Firm = 1, Grip[6] = { 1, 1, 1, 1, 1, 1 };      // Grip: for each Surf
+    CarSpec With(const Tune& t) const;
     float Mt() const { return Ms + 4 * Mu; }
     static const std::vector<CarSpec>& All();
 };
@@ -41,7 +56,7 @@ public:
     /// The front wheels' angle [rad] for a steering position from -1 to 1: calm around the middle, more towards the ends to catch a slide with.
     static constexpr float LockAt(float steer) { return steer * (Lock + LockMore * steer * steer); }
     static double SteerFor(double angle) { double x = angle / Lock; for (int i = 0; i < 5; i++) x -= (x * (Lock + LockMore * x * x) - angle) / (Lock + 3 * LockMore * x * x); return x; }
-    const CarSpec& Spec; const Stage& St; const Axles Driven;
+    const CarSpec Spec; const Stage& St; const Axles Driven;
     double Px = 0, Py = 0, Pz = 0; Quat Q; Vec3 V, Wv, Right, Up, Fwd, Acc, Alpha;
     Wheel Wh[4];                                     // FL FR RL RR
     float EngW = 115, Boost = 0, GLat = 0, GLon = 0, GVert = 0, FfbRaw = 0, Impact = 0, SteerPos = 0;
@@ -52,7 +67,7 @@ public:
     float Rustle = 0, Snap = 0, Clank = 0;           // for the sound: branches along the body (dies away), wood breaking and stone on metal (taken by whoever plays them)
     Damage Harm;                                     // what the blows did; Reset leaves it, Harm.Repair mends it
 
-    explicit Car(const Stage& st, int kind = 0, Axles drive = Axles::All);
+    explicit Car(const Stage& st, int kind = 0, Axles drive = Axles::All, const Tune& tune = {});
     float Rpm() const { return EngW * 9.5493f; }
     float Power() const;                             // speed of the driven wheels
     void Reset(double s);

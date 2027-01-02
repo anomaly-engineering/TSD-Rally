@@ -88,7 +88,7 @@ void FRallySim::Load(int32 Id, int32 Seed)
 {
 	if (Event) Event->Loading();      // gives back the player's own weather, speed and car
 	std::shared_ptr<RStage> St = Seed > 0 && Id != RStage::Lab ? std::shared_ptr<RStage>(RStage::Make(Id, Seed, Cfg.Level, Rainy(Id))) : Fetch(Id); if (bFree) St->Untime();
-	{ FScopeLock L(&Gate); Score.reset(); Car = std::make_unique<rally::Car>(*St, Cfg.Car, (rally::Axles)(int)Cfg.Drive); Stage = St; Map = Id; Layout++; NewNotes = true; }
+	{ FScopeLock L(&Gate); Score.reset(); Car = std::make_unique<rally::Car>(*St, Cfg.Car, (rally::Axles)(int)Cfg.Drive, Setup()); Stage = St; Map = Id; Layout++; NewNotes = true; }
 	Restart(true); Ahead(Id); UE_LOG(LogRallySim, Display, TEXT("Stage %d, road %d, %s, first average %d, finish at %.0f m"), Id, St->Seed, St->Wet ? TEXT("wet") : TEXT("dry"), St->CastAt(St->StartS + 1), St->FinishS);
 }
 
@@ -256,7 +256,7 @@ FRallyView FRallySim::View()
 
 void FRallySim::Rebuild()
 {
-	{ FScopeLock L(&Gate); if (!Stage) return; Score.reset(); const std::shared_ptr<rally::Scatter> Was = Car ? Car->Around : nullptr; Car = std::make_unique<rally::Car>(*Stage, Cfg.Car, (rally::Axles)(int)Cfg.Drive); Car->Around = Was; } Restart(true);
+	{ FScopeLock L(&Gate); if (!Stage) return; Score.reset(); const std::shared_ptr<rally::Scatter> Was = Car ? Car->Around : nullptr; Car = std::make_unique<rally::Car>(*Stage, Cfg.Car, (rally::Axles)(int)Cfg.Drive, Setup()); Car->Around = Was; } Restart(true);
 }
 
 TArray<FRallySim::FRow> FRallySim::Rows() const
@@ -290,6 +290,13 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 		R.Add({ Tab >= 3 ? TEXT("Reset options to defaults") : TEXT("Reset controls to defaults"), TEXT("") }); R.Last().Do = DoReset;
 		R.Add({ TEXT("Back"), TEXT("") }); return R;
 	}
+	if (bTune && bGarage && Mode == ERallyMode::Menu)
+	{
+		static const TCHAR* const Names[rally::Tune::Count] = { TEXT("Ride height"), TEXT("Front springs"), TEXT("Rear springs"), TEXT("Dampers"), TEXT("Front anti-roll bar"), TEXT("Rear anti-roll bar"), TEXT("Front camber"), TEXT("Rear camber"), TEXT("Front toe"), TEXT("Rear toe"), TEXT("Brake balance"), TEXT("Gearing"), TEXT("Tyres"), TEXT("Tyre pressure") };
+		TArray<FRow> R; const rally::Tune T = Setup(); const rally::CarSpec& C = rally::CarSpec::All()[Cfg.Car];
+		for (int32 I = 0; I < rally::Tune::Count; I++) { FRow Q; Q.Name = Names[I]; Q.Now = T.V[I] - rally::Tune::Least(I); for (int32 V = rally::Tune::Least(I); V <= rally::Tune::Most(I); V++) Q.Options.Add(TuneValue(C, I, V)); Q.Value = Q.Options[Q.Now]; R.Add(MoveTemp(Q)); }
+		R.Add({ TEXT("Back to standard"), TEXT("") }); R.Last().Do = DoPlain; R.Add({ TEXT("Done"), TEXT("") }); R.Last().Do = DoBack; return R;
+	}
 	if (bShop && bGarage && Mode == ERallyMode::Menu)
 	{
 		TArray<FRow> R; static const TCHAR* const Names[] = { TEXT("Paint"), TEXT("Wheels"), TEXT("Headlights") };
@@ -310,7 +317,7 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 		L.Reset(); for (const TCHAR* N : StyleNames[Cfg.Car]) L.Add(N); Add(TEXT("Body style"), Cfg.Style, L);
 		L.Reset(); const TArray<int32> Mine = OwnedPaints(); for (int32 P : Mine) L.Add(Liveries[P].Name); Add(TEXT("Livery"), FMath::Max(0, Mine.IndexOfByKey((int32)Cfg.Livery)), L);
 		Add(TEXT("Gearbox"), Cfg.AutoGearbox ? 0 : 1, { TEXT("Automatic"), TEXT("Manual") }); Add(TEXT("Drivetrain"), Cfg.Drive, { TEXT("All wheels"), TEXT("Front wheels"), TEXT("Rear wheels") });
-		R.Add({ TEXT("Style shop"), TEXT("") }); R.Last().Do = DoShop; R.Add({ TEXT("Done"), TEXT("") }); return R;
+		R.Add({ TEXT("Style shop"), TEXT("") }); R.Last().Do = DoShop; R.Add({ TEXT("Tuning"), TEXT("") }); R.Last().Do = DoTune; R.Add({ TEXT("Done"), TEXT("") }); return R;
 	}
 	const TCHAR* const Sky = Cfg.Weather == 0 ? TEXT("Dry") : NextId() == 2 ? TEXT("Snowfall") : TEXT("Rain");
 	if (bStages)
@@ -382,8 +389,9 @@ void FRallySim::Press()
 		switch (Row) { case 0: Mode = ERallyMode::Run; break; case 1: Act("reset"); break; case 2: Restart(); Mode = ERallyMode::Run; break; case 3: OpenControls(true); return; case 4: Mode = ERallyMode::Menu; Home(); break; case 5: bQuit = true; break; case 6: Roam(); Go(); break; default: break; }
 		Row = 0; return;
 	}
+	if (bTune) { if (Row == rally::Tune::Count) { SetTune({}); Note = TEXT("Everything is back to standard."); } else if (Row > rally::Tune::Count) OpenTune(false); return; }
 	if (bShop) { if (Row >= Shelves) OpenShop(false); else Buy(Row); return; }
-	if (bGarage) { if (Row == 5) OpenShop(true); else if (Row > 5) { bGarage = false; Row = RowOf(DoGarage); } else Turn(1); return; }
+	if (bGarage) { if (Row == 5) OpenShop(true); else if (Row == 6) OpenTune(true); else if (Row > 6) { bGarage = false; Row = RowOf(DoGarage); } else Turn(1); return; }
 	const TArray<FRow> R = Rows(); if (!R.IsValidIndex(Row)) return;
 	switch (R[Row].Do)
 	{
@@ -426,7 +434,7 @@ void FRallySim::Pick(int32 InRow, int32 Option)
 		if (!Testing) Cfg.Save(); return;
 	}
 	if (Mode == ERallyMode::Menu && !bGarage) { const TArray<FRow> Q = Rows(); if (Q.IsValidIndex(InRow) && Q[InRow].Do >= DoCoDriver && Q[InRow].Do <= DoDamage) { Row = InRow; Turn(Option ? 1 : -1); } return; }
-	if (Mode != ERallyMode::Menu || !bGarage) return; const TArray<FRow> R = Rows(); if (!R.IsValidIndex(InRow) || !R[InRow].Options.IsValidIndex(Option)) return; Row = InRow; if (bShop) { if (R[InRow].Now == Option) Buy(InRow); else Browse(InRow, Option); return; } if (R[InRow].Now == Option) return;
+	if (Mode != ERallyMode::Menu || !bGarage) return; const TArray<FRow> R = Rows(); if (!R.IsValidIndex(InRow) || !R[InRow].Options.IsValidIndex(Option)) return; Row = InRow; if (bTune) { if (R[InRow].Now != Option) { rally::Tune T = Setup(); T.V[InRow] = Option + rally::Tune::Least(InRow); SetTune(T); } return; } if (bShop) { if (R[InRow].Now == Option) Buy(InRow); else Browse(InRow, Option); return; } if (R[InRow].Now == Option) return;
 	switch (InRow)
 	{
 	case 0: Cfg.Car = TypeOrder[Option]; Rebuild(); break;
@@ -450,6 +458,30 @@ TArray<int32> FRallySim::OwnedPaints() const { TArray<int32> L; for (int32 I = 0
 bool FRallySim::Cheapest(int32& Shelf, int32& I) const
 {
 	int32 Best = MAX_int32; for (int32 S = 0; S < Shelves; S++) for (int32 J = 0; J < ShelfSize(S); J++) if (!Owns(S, J) && Price(S, J) < Best) { Best = Price(S, J); Shelf = S; I = J; } return Best < MAX_int32;
+}
+void FRallySim::OpenTune(bool bOpen) { bTune = bOpen; Note.Reset(); Row = bOpen ? 0 : 6; }
+void FRallySim::SetTune(const rally::Tune& T) { Note.Reset(); for (int32 I = 0; I < 2; I++) Cfg.Tuned[Cfg.Car][I] = T.Pack(I); Rebuild(); Save(); }
+FString FRallySim::TuneValue(const rally::CarSpec& C, int32 I, int32 V)
+{
+	using T = rally::Tune; const TCHAR* const Std = TEXT("Standard");
+	switch (I)
+	{
+	case T::Height: return V ? FString::Printf(TEXT("%+d cm"), V) : Std;
+	case T::SpringF: case T::SpringR: case T::Damp: return V ? FString::Printf(TEXT("%d%% %s"), FMath::Abs(V) * 8, V > 0 ? TEXT("stiffer") : TEXT("softer")) : Std;
+	case T::BarF: case T::BarR: return V ? FString::Printf(TEXT("%d%% %s"), FMath::Abs(V) * 15, V > 0 ? TEXT("stiffer") : TEXT("softer")) : Std;
+	case T::CamberF: case T::CamberR: return FString::Printf(TEXT("%.1f\u00B0"), -1.5f + .3f * V);
+	case T::ToeF: case T::ToeR: return V ? FString::Printf(TEXT("%.1f\u00B0 %s"), FMath::Abs(V) * .1f, V > 0 ? TEXT("in") : TEXT("out")) : TEXT("Straight");
+	case T::Brakes: return FString::Printf(TEXT("%.1f%% front"), 100 * (C.BrakeF / (C.BrakeF + C.BrakeR) + .015f * V));
+	case T::Final: return V ? FString::Printf(TEXT("%d%% %s"), FMath::Abs(V) * 3, V > 0 ? TEXT("shorter") : TEXT("longer")) : Std;
+	case T::Tyres: { static const TCHAR* const Names[] = { TEXT("All-round"), TEXT("Gravel"), TEXT("Tarmac"), TEXT("Winter") }; return Names[V]; }
+	default: return V ? FString::Printf(TEXT("%+.1f bar"), V * .1f) : Std;
+	}
+}
+FString FRallySim::TuneHelp() const
+{
+	if (!Note.IsEmpty()) return Note;
+	static const TCHAR* const Lines[] = { TEXT("Higher clears ruts and stones. Lower leans less and feels steadier."), TEXT("Softer gives the front more grip on bumps. Stiffer answers the wheel faster."), TEXT("Softer helps the rear put its power down. Stiffer makes the tail livelier."), TEXT("Stiffer settles the car sooner after a bump. Softer follows rough ground better."), TEXT("Stiffer leans less in bends. Softer lets the front wheels follow the ground one by one."), TEXT("Stiffer leans less in bends. Softer lets the rear wheels follow the ground one by one."), TEXT("More negative grips better in fast bends and brakes a little worse."), TEXT("More negative steadies the rear in bends and costs a little traction."), TEXT("In pulls the car harder into a bend. Out makes it calmer."), TEXT("In keeps the tail steady. Out lets it swing round."), TEXT("More to the front is safer. More to the rear helps the car turn while braking."), TEXT("Shorter pulls harder. Longer has a higher top speed."), TEXT("All-round suits everything. The others are better on their own ground and worse elsewhere."), TEXT("Lower grips better on loose ground but rolls slower and answers later.") };
+	return Row < rally::Tune::Count ? Lines[Row] : Row == rally::Tune::Count ? TEXT("Puts this vehicle back to how it came.") : TEXT("Each vehicle type keeps its own setup.");
 }
 void FRallySim::OpenShop(bool bOpen) { bShop = bOpen; bSure = false; for (int32& T : Try) T = -1; Note.Reset(); Row = bOpen ? 0 : 5; }
 void FRallySim::Browse(int32 Shelf, int32 I)
@@ -593,7 +625,8 @@ void FRallySim::Turn(int32 Dir)
 	}
 	if (bDone && Mode == ERallyMode::Pause) { const int32 N = Rows().Num(); Row = (Row + Dir + N) % N; return; }
 	if (Mode != ERallyMode::Menu) return; auto Step = [Dir](int32 V, int32 N) { return ((V + Dir) % N + N) % N; };
-	if (bGarage && !bShop && Row >= 5) { Row = Row == 5 ? 6 : 5; return; }      // side by side
+	if (bTune && bGarage) { constexpr int32 N = rally::Tune::Count; if (Row >= N) Row = Row == N ? N + 1 : N; else { const TArray<FRow> R = Rows(); Pick(Row, Row == rally::Tune::Tyres ? Step(R[Row].Now, R[Row].Options.Num()) : FMath::Clamp(R[Row].Now + Dir, 0, R[Row].Options.Num() - 1)); } return; }
+	if (bGarage && !bShop && Row >= 5) { Row = 5 + Step(Row - 5, 3); return; }      // side by side
 	if (bStages && !bControls && Row >= 4) { Row = 4 + Step(Row - 4, 3); return; }      // three buttons side by side
 	if (bGarage || bStages) { const TArray<FRow> R = Rows(); if (R.IsValidIndex(Row) && R[Row].Options.Num()) Pick(Row, Step(R[Row].Now, R[Row].Options.Num())); return; }
 	switch (Rows()[Row].Do)
@@ -707,9 +740,10 @@ bool FRallySim::Press(const FKey& K)
 	}
 	if (Mode != ERallyMode::Run)
 	{
-		const int32 N = Rows().Num(); if ((K == EKeys::Up || K == EKeys::Down) && Walk(0, K == EKeys::Up ? -1 : 1)) return true; if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; if (bShop) { bSure = false; Note.Reset(); } return true; }
+		const int32 N = Rows().Num(); if ((K == EKeys::Up || K == EKeys::Down) && Walk(0, K == EKeys::Up ? -1 : 1)) return true; if (K == EKeys::Up || K == EKeys::Down) { Row = (Row + (K == EKeys::Up ? N - 1 : 1)) % N; if (bShop || bTune) { bSure = false; Note.Reset(); } return true; }
 		if (K == EKeys::Left || K == EKeys::Right) { Turn(K == EKeys::Left ? -1 : 1); return true; } if (K == EKeys::Enter) { Press(); return true; }
 	}
+	if (bTune && Mode == ERallyMode::Menu && K == EKeys::Escape) { OpenTune(false); return true; }
 	if (bShop && Mode == ERallyMode::Menu && K == EKeys::Escape) { OpenShop(false); return true; }
 	if (bGarage && Mode == ERallyMode::Menu && K == EKeys::Escape) { bGarage = false; Row = RowOf(DoGarage); return true; }
 	if (bStages && Mode == ERallyMode::Menu && K == EKeys::Escape) { bStages = false; Row = RowOf(DoStages); return true; }

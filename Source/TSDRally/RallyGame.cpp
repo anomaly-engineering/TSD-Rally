@@ -264,7 +264,7 @@ const UFont* Carrier() { static TStrongObjectPtr<UFont> F; if (!F) { F.Reset(New
 const TCHAR* Help(int32 Row, const FRallySim& S)
 {
 	static FString T; const auto& Car = rally::CarSpec::All()[S.Cfg.Car];
-	if (S.bGarage) { if (Row == 0) { T = UTF8_TO_TCHAR(Car.Blurb.c_str()); return *T; } return Row == 3 ? TEXT("Automatic changes gear for you. Manual uses the shifter or paddles.") : Row == 4 ? TEXT("Which wheels the engine drives.") : Row == 5 ? TEXT("Paints, wheels and headlight colours, bought with credits from finished stages.") : TEXT(""); }
+	if (S.bGarage) { if (Row == 0) { T = UTF8_TO_TCHAR(Car.Blurb.c_str()); return *T; } return Row == 3 ? TEXT("Automatic changes gear for you. Manual uses the shifter or paddles.") : Row == 4 ? TEXT("Which wheels the engine drives.") : Row == 5 ? TEXT("Paints, wheels and headlight colours, bought with credits from finished stages.") : Row == 6 ? S.Setup().Plain() ? TEXT("Ride height, suspension, alignment, brakes, gearing and tyres.") : TEXT("Your own setup is on this vehicle.") : TEXT(""); }
 	if (S.bDone) return TEXT("");
 	const TArray<FRallySim::FRow> R = S.Rows(); if (!R.IsValidIndex(Row)) return TEXT("");
 	switch (R[Row].Do)
@@ -448,6 +448,19 @@ void ARallyHud::Paint()
 		}
 		Text(S.ControlHelp(), X + 4 * U, Y + 6 * U, 26, S.Note.IsEmpty() ? Dim : Amber, 0, Plain); Keys(X, TEXT("Select"), TEXT("Back"));
 	}
+	else if (S.Mode == ERallyMode::Menu && S.bGarage && S.bTune)
+	{
+		const float X = 90 * U, Wd = 800 * U; Shade(FMath::Min(W, 1300 * U), .86f); Head(TEXT("TUNING"), X, 40 * U); const TArray<FRallySim::FRow> R = S.Rows(); Text(UTF8_TO_TCHAR(rally::CarSpec::All()[S.Cfg.Car].Name.c_str()), X + Wd, 112 * U, 30, Amber, 1); float Y = 172 * U; const float Ht = 45 * U, Gap = 4 * U;
+		for (int32 I = 0; I < rally::Tune::Count; I++)
+		{
+			const bool On = I == S.Row; const int32 N = R[I].Options.Num(); const float Bx = X + 270 * U, Bw = 320 * U, Cw = Bw / N; Plate(X, Y, Wd, Ht, 10 * U, Card); if (On) Rim(X, Y, Wd, Ht, 10 * U, 3 * U, Amber);
+			TextM(R[I].Name, X + 18 * U, Y + Ht / 2, 26, On ? Amber : White); TextM(R[I].Value, X + Wd - 18 * U, Y + Ht / 2, 26, R[I].Now == -rally::Tune::Least(I) ? Dim : White, 1);
+			for (int32 J = 0; J < N; J++) { const bool Now = J == R[I].Now, Mid = J == -rally::Tune::Least(I); const float Th = (Now ? 27 : Mid ? 17 : 9) * U; Plate(Bx + J * Cw + 2 * U, Y + (Ht - Th) / 2, Cw - 4 * U, Th, 4 * U, Now ? (On ? Amber : Soft) : Tile); Hit(TEXT("Opt"), I * 16 + J, Bx + J * Cw, Y, Cw, Ht); }
+			if (Over(X, Y, Wd, Ht) && G->Sim->Row != I) { G->Sim->Row = I; G->Sim->Note.Reset(); } Y += Ht + Gap;
+		}
+		Y += 4 * U; Item(rally::Tune::Count, IcAgain, R[rally::Tune::Count].Name, TEXT(""), X, Y, 396 * U, 54 * U, false); Item(rally::Tune::Count + 1, IcTick, R[rally::Tune::Count + 1].Name, TEXT(""), X + 404 * U, Y, 396 * U, 54 * U, false); Y += 58 * U;
+		Text(S.TuneHelp(), X + 4 * U, Y, 25, S.Note.IsEmpty() ? Dim : Amber, 0, Plain); Keys(X, TEXT("Select"), TEXT("Back"));
+	}
 	else if (S.Mode == ERallyMode::Menu && S.bGarage && S.bShop)
 	{
 		const float X = 90 * U, Wd = 800 * U; Shade(FMath::Min(W, 1300 * U), .86f); Head(TEXT("STYLE SHOP"), X, 40 * U); Purse(X + Wd, 100 * U); const TArray<FRallySim::FRow> R = S.Rows(); float Y = 178 * U; auto Vivid = [](FLinearColor C) { C.A = 1; return C; };
@@ -479,7 +492,7 @@ void ARallyHud::Paint()
 		const TArray<FRallySim::FRow> R = S.Rows(); float Y = 178 * U;
 		for (int32 I = 0; I < R.Num(); I++)
 		{
-			const bool On = I == S.Row; if (!R[I].Options.Num()) { if (R[I].Do == FRallySim::DoShop) Item(I, IcCoin, R[I].Name, FString::FormatAsNumber(S.Cfg.Credits) + TEXT(" credits"), X, Y, 532 * U, 62 * U, false); else { Item(I, IcTick, R[I].Name, TEXT(""), X + 540 * U, Y, 260 * U, 62 * U, false); Y += 62 * U; } continue; }
+			const bool On = I == S.Row; if (!R[I].Options.Num()) { if (R[I].Do == FRallySim::DoShop) Item(I, IcCoin, R[I].Name, FString::FormatAsNumber(S.Cfg.Credits), X, Y, 320 * U, 62 * U, false); else if (R[I].Do == FRallySim::DoTune) Item(I, IcWheel, R[I].Name, R[I].Value, X + 328 * U, Y, 290 * U, 62 * U, false); else { Item(I, IcTick, R[I].Name, TEXT(""), X + 626 * U, Y, 174 * U, 62 * U, false); Y += 62 * U; } continue; }
 			const float Ht = 116 * U, Top = Y; Plate(X, Y, Wd, Ht, Rad, Card); if (On) Rim(X, Y, Wd, Ht, Rad, 3 * U, Amber); Text(R[I].Name, X + 20 * U, Y + 7 * U, 25, On ? Amber : Dim); if (I == 2) Text(R[I].Value, X + Wd - 20 * U, Y + 7 * U, 25, White, 1);
 			const int32 N = R[I].Options.Num(); const float Px = X + 14 * U, Py = Y + 44 * U, Ch = 58 * U, Gap = 8 * U, Cw = (Wd - 28 * U - Gap * (N - 1)) / N;
 			for (int32 J = 0; J < N; J++)
@@ -685,7 +698,7 @@ void ARallyGame::BeginPlay()
 	void* Window = nullptr; if (GEngine->GameViewport && GEngine->GameViewport->GetWindow() && GEngine->GameViewport->GetWindow()->GetNativeWindow()) Window = GEngine->GameViewport->GetWindow()->GetNativeWindow()->GetOSWindowHandle();
 	Sim = MakeShared<FRallySim>(); Sim->Start(Window, TestPort); int32 Kind; if (TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCar="), Kind)) Sim->Cfg.Car = FMath::Clamp(Kind, 0, 4);
 	if (TestPort > 0) { int32 Q; FParse::Value(Cmd, TEXT("RallyRow="), Sim->Row); if (FParse::Value(Cmd, TEXT("RallyStyle="), Q)) Sim->Cfg.Style = FMath::Clamp(Q, 0, 2); if (FParse::Value(Cmd, TEXT("RallyLivery="), Q)) Sim->Cfg.Livery = FMath::Clamp(Q, 0, FRallySim::Paints - 1); if (FParse::Value(Cmd, TEXT("RallyRims="), Q)) Sim->Cfg.Wheels = FMath::Clamp(Q, 0, FRallySim::RimCount - 1); if (FParse::Value(Cmd, TEXT("RallyLamps="), Q)) Sim->Cfg.Lamps = FMath::Clamp(Q, 0, FRallySim::LampCount - 1); if (FString F; FParse::Value(Cmd, TEXT("RallyKeep="), F)) Sim->KeepIn(F); if (FParse::Value(Cmd, TEXT("RallyCredits="), Q)) Sim->Cfg.Credits = Q; Sim->bPayAll = FParse::Param(Cmd, TEXT("RallyPay")); if (FParse::Value(Cmd, TEXT("RallyMiles="), Q)) Sim->Cfg.Miles = Q > 0;
-		Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")) || FParse::Param(Cmd, TEXT("RallyShop")); if (FParse::Param(Cmd, TEXT("RallyShop"))) Sim->OpenShop(true); if (FParse::Value(Cmd, TEXT("RallyTab="), Q)) { Sim->OpenControls(true); Sim->Tab = FMath::Clamp(Q, 0, FRallySim::Tabs - 1); Sim->Row = 2; } FParse::Value(Cmd, TEXT("RallySteer="), Sim->TestSteer); if (FParse::Value(Cmd, TEXT("RallyRain="), Q)) Sim->Cfg.Weather = FMath::Clamp(Q, 0, 1); }
+		Sim->bGarage = FParse::Param(Cmd, TEXT("RallyGarage")) || FParse::Param(Cmd, TEXT("RallyShop")); if (FParse::Param(Cmd, TEXT("RallyShop"))) Sim->OpenShop(true); if (FParse::Param(Cmd, TEXT("RallyTune"))) { Sim->bGarage = true; Sim->OpenTune(true); } if (FParse::Value(Cmd, TEXT("RallyTab="), Q)) { Sim->OpenControls(true); Sim->Tab = FMath::Clamp(Q, 0, FRallySim::Tabs - 1); Sim->Row = 2; } FParse::Value(Cmd, TEXT("RallySteer="), Sim->TestSteer); if (FParse::Value(Cmd, TEXT("RallyRain="), Q)) Sim->Cfg.Weather = FMath::Clamp(Q, 0, 1); }
 	Event = MakeShared<FRallyEvent>(*Sim, TestPort > 0); Sim->Event = Event.Get();
 	if (int32 Q; TestPort > 0 && FParse::Value(Cmd, TEXT("RallyHour="), Q)) Sim->Cfg.Hour = FMath::Clamp(Q, 0, 2); Hour = FMath::Clamp((int32)Sim->Cfg.Hour, 0, 2); // test flag, and the hour for the first sky
 	Sim->Camera = Cam; Sim->Load(FMath::Clamp(Map, 0, rally::Stage::Maps - 1), Seed); if (float Hard; TestPort > 0 && FParse::Value(Cmd, TEXT("RallyCrash="), Hard)) Sim->Smash(Hard);

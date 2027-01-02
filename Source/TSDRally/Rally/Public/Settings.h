@@ -72,6 +72,7 @@ struct SettingsData
     Shared<int> VrQuality = 0; Shared<float> VrSharp = 1.0f; // 0 simple to 2 as on the monitor; size of the picture against the headset's own
     Shared<bool> IntroSeen = false;                  // the film plays by itself only once
     Shared<int> Wheels = 0, Lamps = 0;               // finish of the wheels and colour of the headlights, 0 as the car came
+    Shared<int> Tuned[5][2] = {};                    // how each vehicle type is set up, see Tune in Car.h; 0 as it came
     Shared<int> Credits = 0, StagesDone = 0;         // earned by finishing stages; they buy looks and nothing else
     Shared<int> OwnPaints = 0, OwnWheels = 0, OwnLamps = 0;      // what was bought, a bit for each
 };
