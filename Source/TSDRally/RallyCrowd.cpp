@@ -90,6 +90,7 @@ bool ARallyCrowd::Fits(double X, double Z, int32 Type, const FBunch& B) const
 	for (const double T : { St->StartS - 5, St->StartS - 14, St->FinishS - 5, St->StopS() - 2 }) if (FMath::Abs(S - T) < 3.4 && A < 9.5) return false;      // the tents of ARallyGate stand there
 	for (const FOne& P : B.People) { const double Need = (Types[Type].Room + Types[P.Type].Room) / 2; const double Q = FMath::Square(P.X - X) + FMath::Square(P.Z - Z); if (Q < Need * Need || (P.Type == Type && Q < 81)) return false; }      // nor does anybody have a twin close by
 	for (const FBunch& Q : Bunches) for (const FOne& P : Q.People) if (FMath::Square(P.X - X) + FMath::Square(P.Z - Z) < 4) return false;
+	if (St->Built(X, Z, .8)) return false;      // side roads, yards and what stands there
 	bool bTree = false; St->TreesNear(X, Z, [&](const rally::Tree& T) { if (FMath::Square(T.X - X) + FMath::Square(T.Z - Z) < FMath::Square(.55 + .55 * T.Scale)) bTree = true; }); if (bTree) return false;
 	const double Y = Drawn(X, Z), E = .5; const double Gx = Drawn(X + E, Z) - Drawn(X - E, Z), Gz = Drawn(X, Z + E) - Drawn(X, Z - E);
 	return Gx * Gx + Gz * Gz < (Types[Type].bSits ? .008 : .055) && FMath::Abs(Y - St->Y[N]) < 5;

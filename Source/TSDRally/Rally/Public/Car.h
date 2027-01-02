@@ -2,6 +2,7 @@
 #pragma once
 #include "Stage.h"
 #include "Damage.h"
+#include "Scatter.h"
 
 namespace rally
 {
@@ -47,6 +48,8 @@ public:
     int Gear = 1; bool AutoBox = true, Limiter = false; Controls In;
     double S = 0, D = 0; float AirTime = 0, SpeedMs = 0;
     std::vector<Hit> Hits;                           // filled by Step, emptied by its user
+    std::shared_ptr<Scatter> Around;                 // what stands beside the road, once the picture has planted it; until then only the stage's own trees count
+    float Rustle = 0, Snap = 0, Clank = 0;           // for the sound: branches along the body (dies away), wood breaking and stone on metal (taken by whoever plays them)
     Damage Harm;                                     // what the blows did; Reset leaves it, Harm.Repair mends it
 
     explicit Car(const Stage& st, int kind = 0, Axles drive = Axles::All);
@@ -63,7 +66,7 @@ public:
 
 private:
     float shiftT = 0, autoHold = 0, push = 1; int pendingGear = 1, leverSeen = -99; bool scraped[8] = {}, bottomed[4] = {};
-    void Axes(); float EngineTorque(float rpm) const; float EngBrake() const; float Ratio(int g) const;
+    void Scenery(float dt, Vec3& F, Vec3& T); void Axes(); float EngineTorque(float rpm) const; float EngBrake() const; float Ratio(int g) const;
     void Drivetrain(float dt, const Controls& c); void Spin(Wheel& w, float drive, float brake, float h); void Local(const Vec3& r, const Vec3& dir, float v);
 };
 

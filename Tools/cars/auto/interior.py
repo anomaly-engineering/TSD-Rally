@@ -174,6 +174,8 @@ def seat(m, x0):
         m.grid(np.stack([a, mid + o * .008, b]), out=np.concatenate([o, o, o]), **SUEDE)
         m.tube(a[::4] + o[::4] * .002, .0028, seg=8, caps=False, **THREAD)       # piping
     Zb, yb = (.82, .886), .512
+    if S.cab:
+        Zb = (.800, .856)
     if S.buggy:  # to the bar behind the seats
         Zb, yb = (.715, .745), .47
     # belts: two over the shoulders through the shell, two at the hips
@@ -1006,7 +1008,7 @@ def cage(m):
     # the front legs lie against the windscreen pillars, out of the driver's way
     e0 = SCREEN_EDGE[SCREEN_EDGE[:, 1] > .45]
     q = e0 - grad(shell, e0) * .058
-    zh = .870
+    zh = .840 if S.cab else .870
     yh = min(.846, float(TOP.hit(shell, np.array([(.56, zh)]))[0][0][1]) - .040)      # the hoop stands behind the seats
     pick = lambda y: A(*[np.interp(y, q[:, 1], q[:, i]) for i in range(3)])
     y1 = float(q[-1][1]) - .02

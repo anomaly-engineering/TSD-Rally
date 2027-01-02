@@ -58,6 +58,11 @@ void Damage::Take(const Hit& h, const CarSpec& s)
     }
 }
 
+void Damage::Brush(const Hit& h, float tough, const CarSpec& s)
+{
+    if (Mode == Off) return; worn += std::min(0.3f, tough / 14000 * (h.V / 15) * (h.V / 15)); if (worn < 1) return; worn -= 1; Take({ h.P, h.Dir, 4.2f }, s);
+}
+
 void Damage::Bottom(int i, float v)
 {
     if (Mode != Real || v < 3.5f) return; Corner& w = Corners[i];

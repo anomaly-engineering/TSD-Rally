@@ -288,6 +288,18 @@ def dust():
     LIB.save_loaded_asset(m)
 
 
+def chip():
+    """Leaves, splinters and bits of stone: each has its own colour."""
+    m = fresh("M_Chip")
+    m.set_editor_property("used_with_instanced_static_meshes", True)
+    cd = [node(m, unreal.MaterialExpressionPerInstanceCustomData, -900, 100 * i, data_index=i, const_default_value=0.2) for i in range(3)]
+    c = custom(m, -500, 0, "return float3(R,G,B);", [("R", cd[0], ""), ("G", cd[1], ""), ("B", cd[2], "")], [], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    M.connect_material_property(c, "", P.MP_BASE_COLOR)
+    M.connect_material_property(node(m, unreal.MaterialExpressionConstant, -200, 200, r=0.9), "", P.MP_ROUGHNESS)
+    M.recompile_material(m)
+    LIB.save_loaded_asset(m)
+
+
 def masks():
     src = __import__("os").path.expanduser("~/TSDRally/Import/Masks").replace("\\", "/")
     todo = []
@@ -315,11 +327,14 @@ def masks():
 ONLY = globals().get("ONLY", "") or os.environ.get("ONLY", "")
 if ONLY == "dust":
     dust()
+elif ONLY == "chip":
+    chip()
 elif ONLY == "ground":
     ground()
 else:
     masks()
     dust()
+    chip()
     ground()
     for n, k in (("M_Leaf", True), ("M_Solid", False)):
         plant(n, k)

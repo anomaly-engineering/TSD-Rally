@@ -35,6 +35,7 @@ bool URallyCurtain::Ready(ARallyGame& Game)
 		TArray<FString> L{ TEXT("Early costs as much as late: one point for every second."), TEXT("Hidden controls can be anywhere. Stay on time all the way, not just at the finish."), TEXT("Less than a quarter of a second early or late counts as spot on."), TEXT("The target speed changes along the stage. The clock shows the new one right away."),
 			TEXT("Credits buy paint, wheels and headlights in the garage's style shop."), TEXT("Faster average speeds pay more credits.") };
 		if (const FString K = Sim.KeyName("reset"); K != TEXT("-")) L.Add(FString::Printf(TEXT("Stuck off the road? %s puts the car back on it."), *K)); if (bWet) L = { TEXT("Wet roads are slippery, so the target speeds are lower. Brake early.") }; if (Map == rally::Stage::Desert) L.Add(TEXT("Blown sand drags at the wheels. Go in straight and keep your foot down.")); if (Map == rally::Stage::Mountain) L.Add(TEXT("Falcon Pass starts on tarmac and turns to gravel on the way up. Less grip, longer braking.")); if (Map == rally::Stage::Lab) L = { TEXT("Nothing is timed here. Feel every surface and bump at your own pace.") };
+		if (Sim.bFree) L = { TEXT("Free drive: no clock and no controls. Take the road at your own pace.") };
 		Tip = L[Turn++ % L.Num()];
 	}
 	return Drawn >= 2 || FPlatformTime::Seconds() - Since > 1;      // a window that is not being drawn must not hold up the game

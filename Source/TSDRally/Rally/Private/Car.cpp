@@ -78,7 +78,7 @@ float Car::Ratio(int g) const { return g == 0 ? 0 : g < 0 ? -Spec.Reverse * Spec
 void Car::Step(float dt, const Controls& c)
 {
     const float Ms = Spec.Ms, Mu = Spec.Mu, Mt = Spec.Mt(), Travel = Spec.Travel; const Vec3 Inertia = Spec.Inertia;
-    In = c; Axes(); SteerPos = c.Steer; Impact *= std::exp(-dt * 12);
+    In = c; Axes(); SteerPos = c.Steer; Impact *= std::exp(-dt * 12); Rustle *= std::exp(-dt * 9);
     Vec3 F, T, Fs; float rack = 0; bool anyGround = false; Contact skip;       // F: in-plane forces, Fs: suspension forces
 
     for (int i = 0; i < 4; i++)
@@ -146,7 +146,7 @@ void Car::Step(float dt, const Controls& c)
     for (int j = -1; j <= 1; j++)
     {
         Vec3 o = Fwd * (j * Spec.BodyStep);
-        St.TreesNear(Px, Pz, [&](const Tree& t)
+        if (!Around) St.TreesNear(Px, Pz, [&](const Tree& t)
         {
             float dx = (float)(Px + o.X - t.X), dz = (float)(Pz + o.Z - t.Z), d2 = dx * dx + dz * dz, rr = Spec.BodyR + 0.2f;
             if (d2 > rr * rr || d2 < 1e-6f || Py > t.Y + 6) return;
@@ -169,6 +169,8 @@ void Car::Step(float dt, const Controls& c)
         });
     }
 
+    if (Around) Scenery(dt, F, T);
+
     float sp = V.Length(); if (anyGround) T -= Up * (0.3f * Inertia.Y * Dot(Wv, Up)); F -= V * (Spec.Drag * Harm.Drag() * sp); Fs -= Up * (Spec.Down * Harm.Down() * sp * sp);
     Vec3 acc = F / Mt + Fs / Ms, net = acc - Vec3(0, G, 0); Acc = Acc * 0.5f + net * 0.5f; V += net * dt;
     Quat iq = Q.Conj(); Vec3 tb = iq.Turn(T), wb = iq.Turn(Wv), ab = (tb - Cross(wb, wb * Inertia)) / Inertia; wb += ab * dt; Alpha = Q.Turn(ab); Wv = Q.Turn(wb);
@@ -179,6 +181,49 @@ void Car::Step(float dt, const Controls& c)
     float a = 1 - std::exp(-dt * 200);                                   // about 32 Hz, motion-rig friendly
     GLat += (Dot(Acc, Right) / G - GLat) * a; GLon += (Dot(Acc, Fwd) / G - GLon) * a; GVert += (Dot(Acc, Up) / G - GVert) * a;
     AirTime = anyGround ? 0 : AirTime + dt; SpeedMs = Dot(V, Fwd); S = Wh[0].Ct.S; D = (Wh[0].Ct.D + Wh[1].Ct.D) / 2;
+}
+/// Trees, bushes and rocks. What is solid stops the car; what bends takes work out of it until it goes down; a loose stone is knocked away.
+void Car::Scenery(float dt, Vec3& F, Vec3& T)
+{
+    Scatter& A = *Around; const float Mt = Spec.Mt(), Iy = Spec.Inertia.Y;
+    for (int id : A.Near(Px, Pz))
+    {
+        Snag& p = A.All[id]; if (p.Down) continue;
+        for (int j = -1; j <= 1; j++)
+        {
+            const Vec3 o = Fwd * (j * Spec.BodyStep); float nx, nz; const float rr = Spec.BodyR, d = (float)p.Gap(Px + o.X, Pz + o.Z, nx, nz);
+            if (d > rr || Py + o.Y - 0.30f > p.Y + p.Top) continue;
+            const Vec3 n(nx, 0, nz), r = o - n * Spec.BodyR; const float vn = Dot(V + Cross(Wv, r), n), rn = Cross(r, n).Y, give = 1 / (1 / Mt + rn * rn / Iy);
+            if (p.Solid())
+            {
+                const float out = std::min(rr - d, 0.05f); Px += n.X * out; Pz += n.Z * out; if (vn >= 0) continue;      // one that came down on top of it is moved aside quickly, not at once
+                // Something lower than the bumper meets the sill and the wheels.
+                Local(p.Top < 0.7f ? r - Up * 0.15f : r, n, -vn * p.Give); const float J = -1.15f * vn * give; V += n * (J / Mt); Wv += Vec3(0, rn * J / Iy, 0);
+                Impact = std::max(Impact, std::min(2.0f, -vn / 6)); Acc += n * std::min(120.0f, -vn * 12);
+                if (vn < -1.2f) { A.Tell({ id, (float)(Px + o.X) - n.X * d, p.Y + std::min(0.5f, p.Top), (float)(Pz + o.Z) - n.Z * d, n.X, n.Z, -vn, false }); if (p.Kind == PropKind::Rock || p.Kind == PropKind::Wall && p.Of != Stuff::Wood) Clank = std::max(Clank, std::min(1.0f, -vn / 10)); else Snap = std::max(Snap, std::min(1.0f, -vn / 16)); if (p.Kind == PropKind::Trunk) { A.Move(id); p.V = std::min(1.0f, -vn / 18); p.Dx = -n.X; p.Dz = -n.Z; } }
+                continue;
+            }
+            if (p.Tough <= 0)
+            {
+                // A loose stone: the two share the speed, and the stone flies ahead. A low one goes partly under the car.
+                if (vn > -0.15f) continue; const float low = Clampf((p.Top - 0.05f) / 0.40f, 0.25f, 1), J = -1.2f * vn * low / (1 / give + 1 / p.Mass), v = -vn * std::sqrt(p.Mass / (p.Mass + Mt)) * (0.5f + 0.5f * low);
+                Local(r - Up * 0.15f, n, v); V += n * (J / Mt) + Vec3(0, std::min(0.6f, (1 - low) * v * 0.15f), 0); Wv += Vec3(0, rn * J / Iy, 0); Impact = std::max(Impact, std::min(1.2f, v / 5)); Acc += n * std::min(60.0f, J / Mt * 12); (p.Of == Stuff::Straw ? Rustle : p.Of == Stuff::Wood ? Snap : Clank) = std::max(p.Of == Stuff::Straw ? Rustle : p.Of == Stuff::Wood ? Snap : Clank, std::min(1.0f, v / 6));
+                p.Down = true; p.Dx = -n.X * 0.6f + V.X / std::max(1.0f, V.Length()) * 0.4f; p.Dz = -n.Z * 0.6f + V.Z / std::max(1.0f, V.Length()) * 0.4f; p.V = -vn * 0.9f; A.Move(id); A.Tell({ id, p.X, p.Y + p.Top * 0.5f, p.Z, n.X, n.Z, -vn, true }); break;
+            }
+            // Wood bends over about half a metre of pushing. A car that leans on it with its engine gets it down slowly.
+            const float in = std::max(-vn, In.Throttle > 0.2f || In.Brake > 0.2f && Gear < 0 ? 0.15f : 0); if (in <= 0.01f) break;
+            if (p.Bend <= 0) { p.Dx = -n.X; p.Dz = -n.Z; if (p.Hx > 3 * p.Hz) { const float q = -n.Z * p.C + n.X * p.S < 0 ? -1.0f : 1.0f; p.Dx = -p.S * q; p.Dz = p.C * q; } A.Move(id); if (-vn > 2) A.Tell({ id, p.X, p.Y + 0.5f * std::min(1.2f, p.Top), p.Z, n.X, n.Z, -vn, false }); }
+            p.Bend += in * dt / 0.5f; const float f = vn < 0 ? std::min(p.Tough / 0.42f * std::min(1.0f, 0.35f + p.Bend), -vn * give / dt * 0.5f) : 0; F += n * f; T += Cross(r, n * f);
+            const float hard = f / 30000; Impact = std::max(Impact, std::min(0.45f, hard)); if (p.Kind != PropKind::Post || p.Of == Stuff::Leaves) Rustle = std::max(Rustle, std::min(1.0f, (0.25f + p.Tough / 6000) * std::min(1.0f, in / 9)));
+            if (p.Bend >= 1)
+            {
+                const float v = V.Length(); p.Down = true; p.V = std::max(1.5f, v);
+                if (p.Kind == PropKind::Young || p.Kind == PropKind::Pulp || p.Kind == PropKind::Post) { float& Loud = p.Of == Stuff::Metal ? Clank : Snap; Loud = std::max(Loud, std::min(1.0f, (0.2f + p.Tough / 8000) * std::min(1.0f, v / 8))); Local(r, n, std::sqrt(2 * p.Tough / Mt) * std::min(1.0f, v / 8)); }
+                Harm.Brush({ Q.Conj().Turn(r), Q.Conj().Turn(n), v }, p.Tough, Spec); if (v > 3) A.Tell({ id, p.X, p.Y + 0.5f * std::min(1.2f, p.Top), p.Z, n.X, n.Z, v, true });
+            }
+            break;
+        }
+    }
 }
 void Car::Local(const Vec3& r, const Vec3& dir, float v) { if (v < 1.5f || Hits.size() >= 64) return; Quat iq = Q.Conj(); Hits.push_back({ iq.Turn(r), iq.Turn(dir), v }); Harm.Take(Hits.back(), Spec); }
 

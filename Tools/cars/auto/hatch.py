@@ -248,7 +248,7 @@ def painted(out):
                 on(REAR, [(x, YR) for x in np.linspace(GX, S.quarter, 10)]), on(SIDE, [(S.corner_z, YR), (arch_z(WR, YR, 1), YR)], False),
                 arch(WR, arch_a(YR), math.pi - arch_a(SILL_Y)), on(SIDE, [(arch_z(WR, SILL_Y, -1), SILL_Y), (DOOR_Z, SILL_Y)], False),
                 r=[.012, .03, .035, .012, .010, .02, .02, *([.012, .008] if S.bed else []), .006, .0, .005, .010], step=.006)
-    panel(half, shell, WRAP, side, [QLO, TAIL_HOLE], spacing=.016, hole_depth=.012, depth=.016, back=.012, **BODY)
+    panel(half, shell, WRAP, side, [*([QLO] if S.qlo else []), TAIL_HOLE], spacing=.016, hole_depth=.012, depth=.016, back=.012, **BODY)
     # roof and tailgate
     head = np.vstack([SCREEN_TOP[::-1]])
     low = on(REAR, [(.600, YR), (0, YR)], False)
@@ -275,7 +275,7 @@ def painted(out):
 
 # window openings
 DLO = join(on(SIDE, [(-.355, .470), (.02, .713)]), on(SIDE, [(.02, .713), (.115, .773)]), on(SIDE, [(.115, .773), (.35, .795), (.690, .796)]), on(SIDE, [(.690, .796), (.698, .470)]), on(SIDE, [(.698, .470), (.2, .466), (-.355, .470)]), r=S.dlo_r)
-QLO = join(*[on(SIDE, q) for q in S.qlo], r=S.qlo_r)
+QLO = join(*[on(SIDE, q) for q in S.qlo], r=S.qlo_r) if S.qlo else None
 TAILV = CABV if S.bed else around_y(1.0, 1)
 _x1, _y1, _ym1, _x0, _y0, _ym0 = S.blo
 BLO = join(*[on(TOP if S.boot else REAR, q) for q in ([(-_x1, _y1), (0, _ym1), (_x1, _y1)], [(_x1, _y1), (_x0, _y0)], [(_x0, _y0), (0, _ym0), (-_x0, _y0)], [(-_x0, _y0), (-_x1, _y1)])], r=[S.blo_r] * 4)
@@ -296,6 +296,8 @@ def glazing(out, trim):
             strip(t, F, chart, inset(F, chart, loop, .0035), .011, off=-.0018, height=.0030, **SEAL)
     t = Mesh()
     for k, loop, w in ((12, DLO, .016), (14, QLO, .020)):
+        if loop is None:
+            continue
         o = Mesh()
         pane(o, t, shell, WRAP, loop, w, True)
         out.put(o.tag(k), mirror=True)

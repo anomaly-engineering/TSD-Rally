@@ -1,6 +1,7 @@
 // The road: centreline, height, surfaces, bumps, trees, pace notes, and the average-speed scoring.
 #pragma once
 #include "Num.h"
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -20,9 +21,23 @@ struct Contact { Surf Type = Surf::Gravel; double S = 0, D = 0; float Mu = 0, Px
 struct Tree { float X, Y, Z, Scale; };
 /// Something solid at the start or finish: a round bar of radius R from A to B, reaching up to Top. Give: how hard it is on the car, 1 like a tree.
 struct Fence { enum Sort { Barrier, ArchLeg } Kind; double Ax, Az, Bx, Bz, S; float R, Top, Give; int Side; };
+/// What stands beside the road away from start and finish: see Private/Sites.inl. Angle is a turn about the vertical like H: a thing's own x axis points along (cos, sin) in X and Z, its z axis, where its front is, along (-sin, cos).
+/// Something solid there: middle on the ground, half sizes, top above Y. Give: 1 hard as a wall, less for what yields, like a fence.
+struct Block { double X, Z; float Y, Hx, Hz, Angle, Top, Give; int Of = -1; };      // Of: its Prop
+/// One thing of a kind (an index into Stage::Thing). Pitch: how it leans to follow the ground along its x axis, radians. Look: colour or design. Snow: how white it is, 0 to 1.
+struct Prop { int Kind; double X, Z; float Y, Angle, Pitch; int Look; float Snow, Long; };
+/// A side road or a drive: points 2 m apart, the first on the edge of the stage road. Half width without the splay at its mouth.
+struct Lane { double S; int Side; float HW; Surf Road; std::vector<float> X, Z, Y; };
+/// A rounded rectangle of flat ground. Road Grass: flat, but not paved.
+struct Yard { double X, Z; float Y, Hx, Hz, Angle; Surf Road; bool Flat; };
+/// A place: where its drive or side road leaves the stage road, and the middle of its yard.
+struct Site { int Kind; double S; int Side; double X, Z; float Angle, R; };
 struct Cast { double S; int Kmh; };
 struct Part { double S; Surf Road; std::string Name; };
 struct Seg { double Len, Ang; };
+
+namespace roadside { struct Builder; }
+class Scatter;
 
 class RALLYCORE_API Stage
 {
@@ -39,6 +54,8 @@ public:
     std::vector<Note> Notes;
     std::vector<Tree> Trees;
     std::vector<Fence> Fences;                       // sorted by S; what is drawn there is placed from the same list
+    std::vector<Site> Sites; std::vector<Lane> Lanes; std::vector<Yard> Yards; std::vector<Prop> Props;
+    std::vector<Block> Blocks;                       // everything solid among the Props; BlocksNear finds them by place
     static constexpr double GridS = 63;                // where the car stands before the start, with real road behind it
     double StartS = GridS + 9, FinishS = 0;
     std::vector<Cast> Casts;
@@ -53,6 +70,8 @@ public:
     std::vector<float> Base;                         // height of the land away from the road
 
     bool Timed() const { return !Casts.empty(); }
+    /// For free driving: the same road without average speeds and controls.
+    void Untime() { Casts.clear(); Controls.clear(); Notes.erase(std::remove_if(Notes.begin(), Notes.end(), [](const Note& n) { return n.Text.rfind("AVERAGE ", 0) == 0; }), Notes.end()); }
     bool Mixed() const { return !Parts.empty(); }
     int CastAt(double s) const;
     Surf RoadAt(double s, double d = 0) const;
@@ -86,6 +105,21 @@ public:
         for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++)
         { auto it = treeHash.find(HashKey(x + a * 8, z + b * 8)); if (it != treeHash.end()) for (int i : it->second) f(Trees[i]); }
     }
+    /// Everything solid that reaches to within 4 m of a place, each once.
+    template <class F> void BlocksNear(double x, double z, F&& f) const
+    { auto it = blockHash.find(HashKey(x, z)); if (it != blockHash.end()) for (int i : it->second) f(Blocks[i]); }
+    /// Adds all that stands beside the road to what a car can hit. Of: which of the Props each one is, and which are the knocked over or away.
+    void Stand(Scatter& to, std::vector<int>& of) const;
+    /// The name of a kind of thing, which is also that of its model; null past the last one.
+    static const char* Thing(int kind);
+    static const char* PlaceName(int kind);
+    /// Metres to the nearest side road, drive or yard, less than 0 on it, 99 when far. Lay, if asked for: how far across and along the lane, its surface.
+    struct Paving { double Across = 50, Along = 0; Surf Road = Surf::Gravel; };
+    double PaveDist(double x, double z, Paving* lay = nullptr) const;
+    /// How much of the verge is left at a place beside the road, 1 away from side roads.
+    double Wild(double s, double d) const;
+    /// True in or near anything built, with this much room round it.
+    bool Built(double x, double z, double room) const;
     const std::string* FeatureAt(double s) const;
 
     double BaseAt(double x, double z) const;         // height of the land, without the road
@@ -107,10 +141,16 @@ public:
 private:
     std::vector<int> nearest;
     std::vector<std::vector<int>> featIdx;
-    std::unordered_map<int64_t, std::vector<int>> treeHash;
+    std::unordered_map<int64_t, std::vector<int>> treeHash, blockHash;
+    // Which yards (even numbers) and lanes (odd) shape the land in each square of 32 m.
+    static constexpr double Patch = 32; int PW = 0, PH = 0; std::vector<int16_t> patchOf; std::vector<std::vector<int>> patches;
+    int PatchAt(double x, double z) const { const int i = (int)((x - GX) / Patch), j = (int)((z - GZ) / Patch); return patchOf.empty() || i < 0 || j < 0 || i >= PW || j >= PH ? -1 : patchOf[(size_t)j * PW + i]; }
+    void Cover(int id, double x0, double z0, double x1, double z1); double LaneDist(const Lane& l, double x, double z, double* y, double* across, double* along) const; double Shaped(double x, double z, double ad) const;
+    void PlaceSites(int map, int seed);
+    friend struct roadside::Builder;
 
     Stage(std::string name, std::string blurb, Surf road, const std::vector<Seg>& segs, float hw, const std::function<double(double)>& elev, std::vector<Feat> feats,
-          double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts, Land country = Land::Forest, double treeLine = 1e9, double snowLine = 1e9);
+          double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts, Land country = Land::Forest, double treeLine = 1e9, double snowLine = 1e9, int map = Lab, int seed = 0);
     double Into(int i, double s, double d, double soft) const;
     double Spread(FK kind, double s, double d) const;
     void IndexFeats(); void BuildGrid(double hills); void BuildNotes(); void PlantTrees(double density); void PutFences();

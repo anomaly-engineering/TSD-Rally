@@ -36,6 +36,8 @@ public:
 
     void Repair();
     void Take(const Hit& h, const CarSpec& s);
+    /// A bush or a young tree went down under the car: one does little, many of them at speed leave small dents and broken lamps. tough: the work in it [J].
+    void Brush(const Hit& h, float tough, const CarSpec& s);
     /// A wheel driven hard into its bump stop, v in m/s.
     void Bottom(int wheel, float v);
     void Step(float dt, float throttle, float rpmShare, float speed);
@@ -47,6 +49,6 @@ public:
     float Total() const;                             // 0 whole, 1 wreck: for the display
 private:
     void Tell(const char* what, int corner = -1);
-    unsigned told = 0;
+    unsigned told = 0; float worn = 0;
 };
 }

@@ -13,6 +13,14 @@ ARallyDust::ARallyDust()
 	Cards->NumCustomDataFloats = 5;
 }
 
+void ARallyDust::Burst(const FVector& At, const FVector& Vel, const FLinearColor& Tint, int32 N, float Size, float Deep)
+{
+	for (; N > 0; N--)
+	{
+		if (Puffs.Num() >= Most) Puffs.RemoveAtSwap(0, EAllowShrinking::No); FPuff& P = Puffs.AddDefaulted_GetRef(); P.At = At + Dice.VRand() * Size * .35f; P.Vel = Vel * Dice.FRandRange(.5f, 1.3f) + Dice.VRand() * 110; P.Tint = Tint; P.Age = 0; P.Life = Dice.FRandRange(.9f, 2.2f); P.From = Size * .2f; P.To = Size * Dice.FRandRange(.6f, 1.2f); P.Deep = Deep; P.Seed = Dice.FRand(); P.Turn = Dice.FRandRange(0.f, 360.f);
+	}
+}
+
 void ARallyDust::Blow(const FRallyView& V, float WheelX, const FVector& Eye, float Dt, bool bFrozen, float Wet)
 {
 	if (!Cards->GetStaticMesh())

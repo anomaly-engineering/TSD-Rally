@@ -44,6 +44,10 @@ public:
 
 	void Load(int32 Map, int32 Seed = 0);
 	void Restart(bool bRoll = false);                // bRoll: from a little way back, up to the line; otherwise straight on the line with a short countdown
+	/// Hands over what was planted beside the road, so that the car can hit it. Felled: what was hit since the last time and how everything stands that was touched; Serial changes when it all stands again.
+	void Plant(const std::shared_ptr<rally::Scatter>& What);
+	bool Felled(TArray<rally::Strike>& Hits, TArray<TPair<int32, rally::Snag>>& Moved, int32& Serial);
+	void Aim(double Kind, float Speed);              // for tests: a few metres before the nearest thing of a kind, at this speed in m/s
 	void Stray();                                   // for tests: throws the car off the road, onto its roof
 	double Where() { FScopeLock L(&Gate); return Car ? Car->S : 0; } double Aside() { FScopeLock L(&Gate); return Car ? Car->D : 0; }
 	/// Passes a key press on. False when it means nothing to the game.
@@ -75,10 +79,11 @@ public:
 	/// Options: everything the row can be set to, shown side by side in the garage; Now is the one that is chosen.
 	/// In the controls page a row can also be an action: Act counts in Actions(), Value is its key and Wheel its button.
 	struct FRow { FString Name, Value; TArray<FString> Options; int32 Now = 0; FString Wheel; int32 Act = -1; float Fill = -1; int32 Do = 0; };      // Fill: how far a slider is, 0 to 1. Do: a button, see EDo
-	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward, DoIntro };
+	enum EDo { DoNone, DoSetup, DoReset, DoSwitch, DoHowTo, DoShop, DoStart, DoGarage, DoStages, DoCoDriver, DoRadio, DoDamage, DoControls, DoQuit, DoNewRoad, DoBack, DoAgain, DoMenu, DoEvent, DoResults, DoOnward, DoIntro, DoFree };
 	TArray<FRow> Rows() const;
 	int32 Row = 0; bool bQuit = false, bGarage = false, bShop = false, bHowTo = false, bIntro = false;     // the last two: the player asks for a film
 	bool bStages = false, bDone = false;             // the page where the stage is chosen; the results after a stage, drawn while the car stands
+	bool bFree = false;                              // free driving: a road made by chance, without controls or a clock
 	int32 RowOf(int32 Do) const;                     // where the row with this button is, 0 if there is none
 	int32 NextId() const { return LoadAt > 0 ? NextMap : Map; }
 	/// What the chosen stage is like, for the stage page: a few numbers and a few sentences.
@@ -126,7 +131,7 @@ public:
 	bool Cheapest(int32& Shelf, int32& I) const;     // the cheapest thing that is not owned yet
 	void OpenShop(bool bOpen); FString ShopHelp() const;
 	class FRallyEvent* Event = nullptr;              // the rally weekend, if there is one; owned by ARallyGame
-	void Play(int32 Id, int32 Seed) { LoadAt = 0; bGarage = bShop = bStages = false; Load(Id, Seed); Row = 0; Mode = ERallyMode::Run; }      // builds this very road and starts on it
+	void Play(int32 Id, int32 Seed) { LoadAt = 0; bGarage = bShop = bStages = bFree = false; Load(Id, Seed); Row = 0; Mode = ERallyMode::Run; }      // builds this very road and starts on it
 	void Mend(const rally::Damage& D) { FScopeLock L(&Gate); if (!Car) return; const int32 Serial = Car->Harm.Serial; Car->Harm = D; Car->Harm.Serial = Serial + 1; }      // shows the car in this state
 	bool bPayAll = false; void KeepIn(const FString& File);      // for tests: pay auto-driven runs too, and save to a file of their own
 	static const int32 TypeOrder[5];                 // vehicle types in the order the garage shows them
@@ -142,7 +147,7 @@ private:
 	void FillTelemetry(rally::TelemetryFrame& F, bool Paused) const;
 	std::shared_ptr<rally::Stage> Fetch(int32 Id);
 	void Ahead(int32 Id);
-	int32 NewSeed();
+	int32 NewSeed(); void Roam(); void Home(); int32 HomeMap = 0, LastFree = -1;      // Roam: a new free road; Home: back to the stage chosen in the menu
 	int32 NextMap = 0, NextSeed = 0; double LoadAt = 0; bool Rainy(int32 Id) const { return Cfg.Weather == 1 && Id != 2; }
 
 	FCriticalSection Gate;                           // guards Car, Score and the fields below it

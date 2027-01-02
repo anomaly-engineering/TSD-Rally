@@ -32,13 +32,14 @@ struct AudioFrame
     float Speed = 0;            // length of the velocity vector, m/s
     float Boost = 0;            // turbo, 0..1
     float Impact = 0;           // the car's decaying impact strength; above 0.3 it thumps
+    float Rustle = 0, Snap = 0, Clank = 0;      // branches along the body, wood breaking, stone on metal: 0..1
     EngineNote Engine = EngineNote::FlatFour;
 };
 
 /// What the synthesis itself runs on, worked out from an AudioFrame. The defaults are a car idling before the first frame.
 struct AudioInputs
 {
-    float Rpm = 1100, Load = 0, Speed = 0, Scrub = 0, Squeal = 0, Slide = 0, Soft = 0, Tarmac = 0, Ground = 1, Boost = 0, Bump = 0, Hit = 0;
+    float Rpm = 1100, Load = 0, Speed = 0, Scrub = 0, Squeal = 0, Slide = 0, Soft = 0, Tarmac = 0, Ground = 1, Boost = 0, Bump = 0, Hit = 0, Rustle = 0, Snap = 0, Clank = 0;
     EngineNote Engine = EngineNote::FlatFour;
 };
 

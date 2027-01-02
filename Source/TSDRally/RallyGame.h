@@ -12,6 +12,7 @@
 
 class ARallyCrowd;
 class ARallyDust;
+class ARallyBreak;
 class FRallyFilm;
 class URallyCinema;
 class ARallyGate;
@@ -50,6 +51,7 @@ public:
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shell;      // everything fixed to the body
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> SteeringWheel;
+	FTransform HubWas[4]; float SpinWas[4] = {}; uint64 HubAt = 0;      // where the wheels were a frame ago, for the blur
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Calipers;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shocks;     // between frame and arms, only on the buggy
@@ -118,7 +120,9 @@ public:
 	UPROPERTY() TObjectPtr<ARallyWorld> World;
 	UPROPERTY() TObjectPtr<ARallyCar> Car;
 	UPROPERTY() TObjectPtr<ARallyDust> Dust;
+	UPROPERTY() TObjectPtr<ARallyBreak> Break;
 	UPROPERTY() TObjectPtr<ARallyGate> Gate;
+	UPROPERTY() TObjectPtr<class ARallyRoadside> Roadside;
 	UPROPERTY() TObjectPtr<ARallyNight> Night; int32 Hour = 0; // lamps and posts; Hour: 0 day, 1 dusk, 2 night
 	UPROPERTY() TObjectPtr<ARallyRain> Rain;
 	float Wet = 0;                                   // how wet the ground is: 0 dry, 1 in the rain. Materials get it as Wet in MPC_Weather

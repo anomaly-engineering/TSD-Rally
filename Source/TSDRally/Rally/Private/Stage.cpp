@@ -1,4 +1,5 @@
 #include "../Public/Stage.h"
+#include "../Public/Scatter.h"
 #include <thread>
 
 namespace rally
@@ -58,7 +59,7 @@ void Stage::IndexFeats()
 const std::vector<int>& Stage::Near(double s) const { return featIdx[Clampi((int)(s / 32), 0, (int)featIdx.size() - 1)]; }
 
 Stage::Stage(std::string name, std::string blurb, Surf road, const std::vector<Seg>& segs, float hw, const std::function<double(double)>& elev, std::vector<Feat> feats,
-             double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts, Land country, double treeLine, double snowLine)
+             double hills, double treeDensity, const std::function<float(double)>& width, std::vector<Part> parts, Land country, double treeLine, double snowLine, int map, int seed)
     : Name(std::move(name)), Blurb(std::move(blurb)), Road(road), Feats(std::move(feats)), Country(country), TreeLine(treeLine), SnowLine(snowLine), Parts(std::move(parts))
 {
     std::vector<double> k; for (auto& g : segs) for (int i = 0; i < g.Len; i++) k.push_back(g.Ang * HalfTurn / 180 / g.Len);
@@ -80,7 +81,7 @@ Stage::Stage(std::string name, std::string blurb, Surf road, const std::vector<S
         for (auto& f : Feats) if (f.Kind == FK::Jump) e += JumpH * f.Amp * SmoothStep(f.S0, f.S0 + 22, i) * (1 - SmoothStep(f.S0 + 23, f.S0 + 23 + f.Lam * JumpL, i));
         Y[i] = (float)e;
     }
-    IndexFeats(); BuildGrid(hills); BuildNotes(); PlantTrees(treeDensity); PutFences();
+    IndexFeats(); BuildGrid(hills); BuildNotes(); PlaceSites(map, seed); PlantTrees(treeDensity); PutFences();
 }
 
 void Stage::BuildGrid(double hills)
@@ -151,8 +152,9 @@ void Stage::PlantTrees(double density)
         double keep = density * (0.75 + 0.9 * Noise(px / 45, pz / 45, 13));
         if (R01(i, j, 14) > keep) continue;
         int n; double s, d, over; Locate(px, pz, n, s, d, over);
-        double ad = std::max(std::abs(d), over); if (ad < HW[n] + 5.5 || ad > 170) continue;
+        double ad = std::max(std::abs(d), over); if (ad < HW[n] + 5.5 || ad > 170 || Built(px, pz, 2.6)) continue;
         Contact ct; Tree t{ (float)px, (float)Height(px, pz, ct), (float)pz, (float)(0.7 + 0.75 * R01(i, j, 15)) };
+        if (Built(px, pz, 16)) { const double e = 1.3; Contact q; const double a = Height(px - e, pz, q), b = Height(px + e, pz, q), f = Height(px, pz - e, q), g = Height(px, pz + e, q); if (std::hypot(b - a, g - f) > 1.1) continue; }      // not on the banks of a yard, where its foot would hang in the air
         if (Country == Land::Alpine && R01(i, j, 18) > Growth(px, pz, t.Y)) continue;
         treeHash[HashKey(px, pz)].push_back((int)Trees.size()); Trees.push_back(t);
     }
@@ -293,7 +295,7 @@ double Stage::HeightSD(double s, double d, double x, double z, bool fine, double
     double off = SmoothStep(hw, hw + 1.5, ad);
     if (off > 0) { r += off * 0.05 * Noise(x / 2.3, z / 2.3, 41); if (fine) r += off * 0.011 * Noise(x / 0.6, z / 0.6, 42); }
     double b = SmoothStep(hw + 1.5, hw + 8, ad);
-    return b <= 0 ? r : r + (BaseAt(x, z) - r) * b;
+    return b <= 0 ? r : r + (Shaped(x, z, ad) - r) * b;
 }
 
 double Stage::Height(double x, double z, Contact& c, bool fine) const
@@ -302,13 +304,14 @@ double Stage::Height(double x, double z, Contact& c, bool fine) const
     bool onRoad = std::abs(d) < HW[n] + 0.2 && over == 0; Surf road = RoadAt(s, d);
     c.Type = onRoad ? road : road == Surf::Snow ? Surf::Snow : Country == Land::Desert ? Surf::Sand : Surf::Grass; if (onRoad && Country == Land::Desert && SandAt(s, d) > 0.5) c.Type = Surf::Sand; if (onRoad && road == Surf::Snow && IceAt(s, d) > 0.5) c.Type = Surf::Ice;
     if (onRoad) for (int i : Near(s)) { auto& f = Feats[i]; if (f.Kind == FK::LooseGravel && s >= f.S0 && s <= f.S1) c.Type = Surf::Gravel; }
+    bool paved = false; if (!onRoad && Sites.size()) { Paving lay; if (PaveDist(x, z, &lay) < 0) { paved = true; c.Type = road = lay.Road; } }      // side roads and yards
     auto set = [&c](float mu, float px, float py, float slide, float roll) { c.Mu = mu; c.Px = px; c.Py = py; c.Slide = slide; c.Roll = roll; };
     switch (c.Type)
     {
     case Surf::Tarmac: set(1.24f, 0.072f, 0.095f, 0.87f, 0.013f); break;
     case Surf::Gravel: set(road == Surf::Tarmac ? 0.76f : 0.98f, 0.100f, 0.115f, 0.96f, 0.028f); break;
     // winter grip assumes studded rally tyres
-    case Surf::Snow: if (onRoad) set(0.66f, 0.115f, 0.130f, 0.96f, 0.030f); else set(0.52f, 0.16f, 0.18f, 0.97f, 0.16f); break;
+    case Surf::Snow: if (onRoad || paved) set(0.66f, 0.115f, 0.130f, 0.96f, 0.030f); else set(0.52f, 0.16f, 0.18f, 0.97f, 0.16f); break;
     // Sand: the tyre digs in, so it needs more slip and rolls heavily; packed desert floor beside the road less so than a drift on it.
     case Surf::Sand: set(0.76f, 0.135f, 0.150f, 0.98f, onRoad ? 0.085f : 0.070f); break;
     case Surf::Ice: set(0.24f, 0.085f, 0.105f, 0.82f, 0.011f); break;
@@ -397,7 +400,7 @@ std::unique_ptr<Stage> Stage::Generate(int map, int seed, int pace, bool wet)
         else if (map == 2) elev = [=](double x) { x /= wave; return 3.6 * std::sin(x / 105 + p1) + 0.9 * std::sin(x / 37 + p2) + 10 * std::sin(x / 1000 + p3); };
         else elev = [=](double x) { x /= wave; return 4.6 * std::sin(x / 101 + p1) + 1.1 * std::sin(x / 35 + p2); };
         static const double hills[] = { 26, 55, 30, 28, 14, 12, 14 }, trees[] = { 0.58, 0.30, 0.50, 0.46, 0.22, 0.045, 0.62 }; Surf first = parts[0].Road; if (count == 1) parts.clear(); const double top = high ? 0.060 * s / wave : 0;
-        std::unique_ptr<Stage> st(new Stage(names[map], blurbs[map], first, segs, (map == 0 ? 3.1f : map == 3 ? 3.3f : dry ? 3.9f : 3.4f) + 0.2f * (float)(open - 1), elev, std::move(feats), hills[map], trees[map], nullptr, std::move(parts), dry ? Land::Desert : high ? Land::Alpine : Land::Forest, high ? top * 0.62 : 1e9, high ? top * 0.95 : 1e9));
+        std::unique_ptr<Stage> st(new Stage(names[map], blurbs[map], first, segs, (map == 0 ? 3.1f : map == 3 ? 3.3f : dry ? 3.9f : 3.4f) + 0.2f * (float)(open - 1), elev, std::move(feats), hills[map], trees[map], nullptr, std::move(parts), dry ? Land::Desert : high ? Land::Alpine : Land::Forest, high ? top * 0.62 : 1e9, high ? top * 0.95 : 1e9, map, seed));
         st->Wet = wet && map != 2; Tsd::Lay(*st, seed, pace); return st;
     }
 }
@@ -425,7 +428,7 @@ std::unique_ptr<Stage> Stage::Make(int id, int seed, int pace, bool wet)
 
 // ---- average speeds and scoring
 
-const Pace Tsd::Paces[Levels] = { { "Relaxed", 1.5, 1.42, 1.5 }, { "Intermediate", 1.52, 1.43, 2.0 }, { "Advanced", 1.55, 1.44, 2.7 }, { "Expert", 1.56, 1.45, 3.1 } };
+const Pace Tsd::Paces[Levels] = { { "Relaxed", 1.5, 1.42, 1.5 }, { "Beginner", 1.52, 1.43, 2.0 }, { "Intermediate", 1.55, 1.44, 2.7 }, { "Advanced", 1.56, 1.45, 3.1 } };
 
 Tsd::Tsd(const Stage& s) : st(s), ideal(s.N)
 { double t = 0; for (int i = 1; i < s.N; i++) { if (i > s.StartS) t += std::min(1.0, i - s.StartS) / (s.CastAt(i - 0.5) / 3.6); ideal[i] = t; } }
@@ -474,3 +477,4 @@ void Tsd::Lay(Stage& st, int seed, int pace)
     cs.push_back(st.FinishS); st.Controls = cs;
 }
 }
+#include "Sites.inl"

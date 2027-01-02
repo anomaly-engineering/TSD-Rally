@@ -45,6 +45,7 @@ struct CarSynth
     float ExhaustVol = 1, GripVol = 0.58f, RaspVol = 1;
     float Side = 0, eSide = 0, volNow = 0;
     float thump = 0; double tp = 0;
+    float snap = 0, clank = 0, brush = 0, twig1 = 0, twig2 = 0; int snapAt = 0, snapLeft = 0; Reso wood[3], metal[4];      // hitting what stands beside the road
 
     double ph = 0, whistle = 0, sq1 = 0, sq2 = 0, whine = 0;
     float rpm = 1100, load = 0, lpE = 0, g1 = 0, g2 = 0, g3 = 0, kn = 0, bNow = 0, bAvg = 0, sideLp = 0, squeal = 0, slide = 0, soft = 0, pitch = 800, jit = 0, drift = 0, rough = 0;
@@ -56,6 +57,20 @@ struct CarSynth
     NoiseGen dirtNoise{ 1 }, engNoise{ 77 };      // the engine has its own, so it never disturbs the dirt
 
     void Hit(float hit) { if (hit > thump || (hit > 0 && tp > 0.25)) { thump = hit; tp = 0; } }
+
+    void Break(float wood_, float stone) { if (wood_ > snap * 0.5f && wood_ > 0.05f) { snap = wood_; snapLeft = 2 + (int)(wood_ * 4); snapAt = 0; } if (stone > 0.05f) clank = std::max(clank, stone); }
+
+    /// Wood that breaks is a few dry cracks one after the other; twigs along the doors are many small taps; stone rings the floor once. Single pushes again and no noise.
+    float Scenery()
+    {
+        brush += (In.Rustle - brush) * 0.0015f; float w = 0, m = 0;
+        if (snapLeft > 0 && --snapAt <= 0) { w = snap * (0.6f + 0.6f * engNoise.Unit()) * 22; snapLeft--; snapAt = (int)(Rate * (0.008f + 0.045f * engNoise.Unit())); snap *= 0.8f; }
+        if (brush > 0.01f && engNoise.Unit() < brush * (14 + 1.2f * std::min(In.Speed, 30.0f)) / Rate) { const float u = engNoise.Unit(); w += brush * (0.5f + 3.5f * u * u * u); }
+        if (clank > 0) { m = clank * 16; clank = 0; }
+        twig1 += (w - twig1) * 0.30f; twig2 += (twig1 - twig2) * 0.30f;
+        const float a = wood[0].Run(twig2, 310, 2.5f) + 0.8f * wood[1].Run(twig2, 720, 3) + 0.45f * wood[2].Run(twig2, 1450, 3), b = metal[0].Run(m, 145, 6) + 0.7f * metal[1].Run(m, 390, 9) + 0.5f * metal[2].Run(m, 870, 12) + 0.3f * metal[3].Run(m, 1630, 14);
+        return 0.8f * std::tanh(a * 1.6f + b * 1.5f);
+    }
 
     float Sample()
     {
@@ -81,7 +96,7 @@ struct CarSynth
         tp += 1.0 / Rate; const float th2 = thump * (float)(sin(2 * HalfTurn * 62 * tp) * std::exp(-tp * 16)); if (tp > 0.4) thump = 0;
         const float pipe = Exhaust(), rasp = Rasp(n2);
         float engine = Cabin(lpE * (0.29f + 0.20f * load) * 1.06f + pipe * ExhaustVol * 1.06f + rasp); engine = 1.7f * std::tanh(engine / 1.7f);
-        return engine + dirt + Tyres(n) + tw + th2 * 0.7f;
+        return engine + dirt + Tyres(n) + tw + th2 * 0.7f + Scenery() * 0.6f;
     }
 
     /// What each firing adds above the note: combustion crack, valve gear and intake. It comes in bursts at the firing rate, so it reads as engine and not as hiss. Plus the faint whine of rally gears.
@@ -229,7 +244,7 @@ struct Audio::Impl
 {
     audio_impl::CarSynth car; Radio radio; std::unique_ptr<audio_impl::Resampler> resampler; float duck = 1;
 
-    std::atomic<float> rpm, load, speed, scrub, squeal, slide, soft, tarmac, ground, boost, bump, hit{ 0 }, volume{ 0.5f };
+    std::atomic<float> rpm, load, speed, scrub, squeal, slide, soft, tarmac, ground, boost, bump, hit{ 0 }, rustle{ 0 }, snap{ 0 }, clank{ 0 }, volume{ 0.5f };
     std::atomic<EngineNote> engine; std::atomic<bool> mute{ false };
 
     // The game thread owns every Speech and frees it only once the audio thread has let go of it, which `held` shows.
@@ -243,7 +258,7 @@ struct Audio::Impl
         constexpr auto rx = std::memory_order_relaxed; AudioInputs& i = car.In;
         i.Rpm = rpm.load(rx); i.Load = load.load(rx); i.Speed = speed.load(rx); i.Scrub = scrub.load(rx); i.Squeal = squeal.load(rx); i.Slide = slide.load(rx); i.Soft = soft.load(rx);
         i.Tarmac = tarmac.load(rx); i.Ground = ground.load(rx); i.Boost = boost.load(rx); i.Bump = bump.load(rx); i.Engine = engine.load(rx);
-        car.Volume = volume.load(rx); car.Mute = mute.load(rx); car.Hit(hit.exchange(0, rx));
+        car.Volume = volume.load(rx); car.Mute = mute.load(rx); car.Hit(hit.exchange(0, rx)); i.Rustle = rustle.load(rx); car.Break(snap.exchange(0, rx), clank.exchange(0, rx));
     }
 
     /// Writes n samples of the finished mix at 44.1 kHz, `step` floats apart.
@@ -307,14 +322,14 @@ AudioInputs Audio::Derive(const AudioFrame& f)
     case AudioSurface::Tarmac: o.Tarmac = 1; break;
     case AudioSurface::Gravel: break;
     }
-    o.Ground = gr; o.Bump = bump / 4; o.Boost = f.Boost; o.Hit = f.Impact > 0.3f ? std::min(1.0f, f.Impact) : 0; return o;
+    o.Ground = gr; o.Bump = bump / 4; o.Boost = f.Boost; o.Hit = f.Impact > 0.3f ? std::min(1.0f, f.Impact) : 0; o.Rustle = f.Rustle; o.Snap = f.Snap; o.Clank = f.Clank; return o;
 }
 void Audio::SetFrame(const AudioFrame& frame) { SetInputs(Derive(frame)); }
 void Audio::SetInputs(const AudioInputs& i)
 {
     constexpr auto rx = std::memory_order_relaxed; Impl& p = *P;
     p.rpm.store(i.Rpm, rx); p.load.store(i.Load, rx); p.speed.store(i.Speed, rx); p.scrub.store(i.Scrub, rx); p.squeal.store(i.Squeal, rx); p.slide.store(i.Slide, rx); p.soft.store(i.Soft, rx);
-    p.tarmac.store(i.Tarmac, rx); p.ground.store(i.Ground, rx); p.boost.store(i.Boost, rx); p.bump.store(i.Bump, rx); p.engine.store(i.Engine, rx); if (i.Hit > 0) p.hit.store(i.Hit, rx);
+    p.tarmac.store(i.Tarmac, rx); p.ground.store(i.Ground, rx); p.boost.store(i.Boost, rx); p.bump.store(i.Bump, rx); p.engine.store(i.Engine, rx); if (i.Hit > 0) p.hit.store(i.Hit, rx); p.rustle.store(i.Rustle, rx); if (i.Snap > 0) p.snap.store(i.Snap, rx); if (i.Clank > 0) p.clank.store(i.Clank, rx);
 }
 void Audio::SetMix(float volume, bool mute, bool musicOn, float musicVolume)
 {

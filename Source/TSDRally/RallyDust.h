@@ -16,6 +16,8 @@ public:
 	/// Once a frame. WheelX: half the track in metres. bFrozen holds everything still, for the pause screen.
 	bool bDesert = false;                            // sand instead of forest soil: paler, and more of it
 	void Blow(const FRallyView& V, float WheelX, const FVector& Eye, float Dt, bool bFrozen, float Wet = 0);
+	/// A few puffs at once, for snow falling out of a tree or the dust of a stone. Size in centimetres.
+	void Burst(const FVector& At, const FVector& Vel, const FLinearColor& Tint, int32 N, float Size, float Deep);
 
 private:
 	struct FPuff { FVector At, Vel; FLinearColor Tint; float Age, Life, From, To, Deep, Seed, Turn; };
