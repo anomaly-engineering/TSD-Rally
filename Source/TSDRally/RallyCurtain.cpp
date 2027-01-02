@@ -88,7 +88,7 @@ void URallyCurtain::Paint(UCanvas& C, const ARallyGame& Game, float A)
 	if (bBoot) { Text(TEXT("TSD RALLY"), X - 8 * U, H - 372 * U, 190, White, 2); Slab(X, H - 148 * U, 190 * U, 10 * U, Amber); Text(TEXT("TIME   SPEED   DISTANCE"), X + 216 * U, H - 165 * U, 36, Soft, 1); }
 	else
 	{
-		const rally::Stage& St = *Sim.Stage; const FString Name = UTF8_TO_TCHAR(St.Name.c_str()); FString Facts = FString::Printf(TEXT("%.1f km"), (St.FinishS - St.StartS) / 1000.0); if (St.Timed()) Facts += FString(TEXT("    ")) + UTF8_TO_TCHAR(rally::Tsd::Paces[St.Pace].Name) + TEXT(" speed"); if (Sim.Cfg.Weather == 1) Facts += Sim.Map == 2 ? TEXT("    Snowfall") : TEXT("    Rain");
+		const rally::Stage& St = *Sim.Stage; const FString Name = UTF8_TO_TCHAR(St.Name.c_str()); FString Facts = Sim.Long(St.FinishS - St.StartS); if (St.Timed()) Facts += FString(TEXT("    ")) + UTF8_TO_TCHAR(rally::Tsd::Paces[St.Pace].Name) + TEXT(" speed"); if (Sim.Cfg.Weather == 1) Facts += Sim.Map == 2 ? TEXT("    Snowfall") : TEXT("    Rain");
 		Text(Name.ToUpper(), X - 6 * U, H - 322 * U, 140, White, 2); Slab(X, H - 148 * U, 130 * U, 10 * U, Amber); Text(Facts, X + 156 * U, H - 165 * U, 36, Soft, 1); Text(TEXT("TSD RALLY"), X - 3 * U, 60 * U, 62, White, 2);
 	}
 	Text(Tip, X, H - 104 * U, 34, White, 0); Busy(W - Side - 90 * U, H - 92 * U, What);

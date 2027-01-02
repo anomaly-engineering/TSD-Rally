@@ -150,7 +150,7 @@ title('Snore', 1194, 168, 80, 50, 24, '#86CCFF', 'Zzz', L(SLOW, "C.mood(a,b)==='
 
 # ---- gear and speed
 frame('Gear card', 818, 486, 168, 222, 20, '#4A5AA8'); text('Gear', 818, 486, 168, 222, 138, WHITE, 'N', f"(function(g){{g=Number(g)||0;return g<0?'R':g>0?''+g:'N'}})({V('gear')})")
-text('Speed', 994, 486, 274, 120, 84, WHITE, '0', f"''+Math.round(Number({V('kmh')})||0)"); title('Unit', 994, 594, 274, 30, 15, SOFT, 'KM/H')
+text('Speed', 994, 486, 274, 120, 84, WHITE, '0', L(['kmh', 'tank'], 'C.speed(a,b)', "'0'")); title('Unit', 994, 594, 274, 30, 15, SOFT, 'KM/H', L(['tank'], "C.miles(a)?'MPH':'KM/H'", "'KM/H'"))
 text('Target', 994, 632, 274, 68, 32, YELLOW, '', L(['tank', 'n1'], 'C.target(a,b)', "''"))
 
 def box(t, **k): return {'actions': {}, 'binding': {}, 'children': [], 'general': {'backgroundColor': solid(k['bg']), 'borderColor': solid('#00000000'), 'borderRadius': 0, 'borderWidth': 0, 'height': 720, 'locked': False, 'visible': True, 'width': 1280, 'x': 0, 'y': 0}, 'id': k['id'], 'macros': {}, 'name': k['name'], 'plugins': [], 'type': t}

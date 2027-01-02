@@ -136,11 +136,18 @@ public:
 	bool bPayAll = false; void KeepIn(const FString& File);      // for tests: pay auto-driven runs too, and save to a file of their own
 	static const int32 TypeOrder[5];                 // vehicle types in the order the garage shows them
 	static FString Clock(double T);
+	/// Speeds and distances as the player reads them, in kilometres or miles. Long: along the road, Near: a short way.
+	int32 Fast(double Kmh) const { return FMath::RoundToInt32(Kmh * (Cfg.Miles ? .621371 : 1)); }
+	const TCHAR* FastUnit() const { return Cfg.Miles ? TEXT("mph") : TEXT("km/h"); }
+	double Far(double Metres) const { return Metres / (Cfg.Miles ? 1609.344 : 1000); }
+	FString Long(double Metres) const { return FString::Printf(TEXT("%.1f %s"), Far(Metres), Cfg.Miles ? TEXT("mi") : TEXT("km")); }
+	FString Near(double Metres) const { return Cfg.Miles ? FString::Printf(TEXT("%.0f yd"), Metres * 1.093613) : FString::Printf(TEXT("%.0f m"), Metres); }
+	std::string NoteText(const std::string& Note) const;      // a pace note; those with a speed in them in the player's unit
 
 private:
 	TArray<FKey> KeyNow;                             // as Actions()
 	std::string ForceSaid; double PolledAt = 0; bool bForceDue = false; void ResetDefaults(); int32 SureReset = 0; bool bSetupWas = false;
-	void LoadKeys(); void KeepKeys(); void SetKey(int32 A, const FKey& K); void Begin(int32 A); void ClearCell(); void Adjust(int32 InRow, int32 Dir);
+	void LoadKeys(); void KeepKeys(); void SetKey(int32 A, const FKey& K); void Begin(int32 A); void ClearCell(); void Adjust(int32 InRow, int32 Dir); void UseMiles(bool bOn);
 	void Run();
 	rally::Controls ReadControls(float Dt);
 	void FeedSound();

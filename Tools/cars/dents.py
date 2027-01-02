@@ -11,8 +11,8 @@ struct Dn {
 DENT = DENT.replace("SUM", "+".join(f"one(p,A{i},W{i},B{i},S{i})" for i in range(8)))
 
 
-def dents(m, custom, shade=True):
-    """Moves the points of the mesh; returns the change of the normal in world space for the caller to add, or None."""
+def dents(m, custom, shade=True, more=None):
+    """more: code and inputs that move points as well (cm in the mesh). Moves the points of the mesh; returns the change of the normal in world space for the caller to add, or None."""
     f3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
     make = lambda cls, x, y, **props: _node(m, cls, x, y, props)
     lp = make(unreal.MaterialExpressionLocalPosition, -2600, 0, included_offsets=unreal.PositionIncludedOffsets.EXCLUDE_OFFSETS)
@@ -27,7 +27,7 @@ def dents(m, custom, shade=True):
     fields = " ".join(f"{t} {n}{i};" for i in range(8) for t, n in (("float3", "A"), ("float", "W"), ("float3", "B"), ("float", "S")))
     fill = " ".join(f"D.{n}{i}={n}{i};" for i in range(8) for n in "AWBS")
     head = DENT.replace("struct Dn {", "struct Dn { " + fields) + "Dn D; " + fill + "\n"
-    move = custom(m, -2200, 0, head + "return Give>0?D.push(P)*Give:0;", ins, [], f3)
+    move = custom(m, -2200, 0, head + (more[0] if more else "") + "return Give>0?D.push(P)*Give:0;", ins + (more[1] if more else []), [], f3)
     turn = make(unreal.MaterialExpressionTransform, -1900, 0, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
     unreal.MaterialEditingLibrary.connect_material_expressions(move, "", turn, "")
     unreal.MaterialEditingLibrary.connect_material_property(turn, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)

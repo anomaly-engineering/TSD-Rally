@@ -59,6 +59,7 @@ struct SettingsData
     Shared<int> Drive = 0;                          // 0 all wheels, 1 front, 2 rear
     Shared<int> Level = 0;                          // speed level, 0 to 3
     Shared<bool> Computer = true;
+    Shared<bool> Miles = false;                      // speeds and distances in miles
     Shared<int> Station = 0;
     Shared<bool> Music = true;
     Shared<float> MusicVolume = 0.5f;

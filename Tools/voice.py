@@ -26,6 +26,8 @@ for a in road:
     for b in road:
         if a != b: add(f'mixed {a} and {b}')
 for v in range(30, 165, 5): add(f'average {v}', 'average ' + say(v))
+for v in range(20, 101):      # the same in miles an hour
+    if f'average {v}.' not in L: add(f'average {v}', 'average ' + say(v))
 for t in ('fifty', 'one hundred', 'one fifty', 'two hundred', 'two fifty'): add(t, ends='.')
 for h in range(3, 41): add(f'{h} hundred', (ONES[h // 10 - 1] + ' thousand' if h % 10 == 0 else say(h) + ' hundred'), '.')
 add('finish', ends='.'); add('control, zero', ends='.')

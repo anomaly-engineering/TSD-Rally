@@ -38,6 +38,7 @@ const FRallySim::FExtra FRallySim::Rims[RimCount] = {
 	{ TEXT("Rally red"), FLinearColor(.50f, .012f, .012f), 0, .24f, 450 }, { TEXT("Bronze"), FLinearColor(.36f, .19f, .085f), 1, .33f, 600 }, { TEXT("Electric blue"), FLinearColor(.012f, .13f, .72f), .5f, .24f, 600 }, { TEXT("Mirror chrome"), FLinearColor(.88f, .89f, .90f), 1, .07f, 900 } };
 const FRallySim::FExtra FRallySim::Lamps[LampCount] = {
 	{ TEXT("As it came"), FLinearColor(1, 1, 1), 0, 0, 0 }, { TEXT("Rally yellow"), FLinearColor(1.15f, .74f, .06f), 0, 0, 250 }, { TEXT("Ice blue"), FLinearColor(.30f, .72f, 1.5f), 0, 0, 300 }, { TEXT("Green"), FLinearColor(.10f, 1.35f, .22f), 0, 0, 400 }, { TEXT("Violet"), FLinearColor(.72f, .20f, 1.6f), 0, 0, 500 } };
+std::string FRallySim::NoteText(const std::string& T) const { return Cfg.Miles && T.rfind("AVERAGE ", 0) == 0 ? "AVERAGE " + std::to_string(Fast(std::atoi(T.c_str() + 8))) : T; }
 FString FRallySim::Clock(double T) { return FString::Printf(TEXT("%d:%05.2f"), (int32)T / 60, FMath::Fmod(T, 60.0)); }
 
 FRallySim::FRallySim() { FMemory::Memzero(&Held, sizeof(Held)); }
@@ -107,7 +108,7 @@ void FRallySim::Hold(rally::Controls C, double Now)
 	constexpr float Dt = 0.001f; const float V = Car->SpeedMs;
 	if (Leg == ERallyLeg::Roll)
 	{
-		if (Count == 0) { Word = "average " + std::to_string(Stage->CastAt(Stage->StartS + 1)); WordAt = Now; }
+		if (Count == 0) { Word = "average " + std::to_string(Fast(Stage->CastAt(Stage->StartS + 1))); WordAt = Now; }
 		// Creep up to the line: as fast as it can still stop gently, but no more than a brisk walk.
 		const double Left = LineS() - Car->S; const float Want = (float)FMath::Min(3.2, FMath::Sqrt(2 * 1.3 * FMath::Max(0.0, Left - .05))); rally::Controls Q; Q.Steer = (float)FMath::Clamp(-Car->D * .3, -.2, .2); Q.Throttle = Left > .3 ? FMath::Clamp((Want - V) * .5f, 0.f, .28f) : 0; Q.Brake = Left < .1 ? .6f : FMath::Clamp((V - Want) * .6f, 0.f, .6f);
 		Car->Step(Dt, Q); Count += Dt; if ((Left < .6 && FMath::Abs(V) < .3f) || Count > 9) CountIn(5);
@@ -175,7 +176,7 @@ void FRallySim::FillTelemetry(rally::TelemetryFrame& F, bool Paused) const
 	F.Px = C.Px; F.Py = C.Py; F.Pz = C.Pz; F.V = C.V; F.Right = C.Right; F.Fwd = C.Fwd; for (int32 I = 0; I < 4; I++) { F.Wheels[I].C = C.Wh[I].C; F.Wheels[I].Cv = C.Wh[I].Cv; F.Wheels[I].W = C.Wh[I].W; }
 	F.StaticF = C.Spec.StaticF; F.StaticR = C.Spec.StaticR; F.Radius = C.Spec.Radius; F.Throttle = C.In.Throttle; F.SteerPos = C.SteerPos; F.Brake = C.In.Brake; F.Clutch = C.In.Clutch;
 	F.Gear = C.Gear; F.GearCount = (int)C.Spec.Ratios.size(); F.GLat = C.GLat; F.GLon = C.GLon; F.EngW = C.EngW; F.MaxRpm = C.Spec.MaxRpm; F.IdleRpm = C.Spec.IdleRpm;
-	rally::DashNotes::Next(Stage->Notes, Stage->FinishS, C.S, F.Note1, F.Note2); F.Tank = rally::DashNotes::Tank(Score != nullptr, Stage->CastAt(C.S), Score ? Score->Late : 0);
+	rally::DashNotes::Next(Stage->Notes, Stage->FinishS, C.S, F.Note1, F.Note2); F.Tank = rally::DashNotes::Tank(Score != nullptr, Stage->CastAt(C.S), Score ? Score->Late : 0, Cfg.Miles);
 }
 
 void FRallySim::MakeSound(int32 SampleRate) { Sound = std::make_shared<rally::Audio>(SampleRate, Cfg.Station, Testing ? 0 : FMath::RandRange(0, 14)); }
@@ -194,7 +195,7 @@ void FRallySim::Run()
 	while (!Quit)
 	{
 		FPlatformProcess::SleepNoStats(0.001f); const bool bFilm = FilmTime >= 0; const double Now = bFilm ? FilmTime.load() : (FPlatformTime::Seconds() - T0) * Hurry; if (!bFilm && Now - Done > 0.05 * Hurry) Done = Now - 0.05 * Hurry;
-		if (NewNotes) { std::vector<rally::CallNote> N; double End = 0; std::string First; { FScopeLock L(&Gate); NewNotes = false; for (const rally::Note& Q : Stage->Notes) N.push_back({ Q.S, Q.End, Q.Dir, Q.Text }); End = Stage->FinishS; if (Stage->Timed()) First = "average " + std::to_string(Stage->CastAt(Stage->StartS + 1)); } Mate->Use(N, End); if (!First.empty()) Mate->Prepare({ { 0, First } }); bVoiceTold = false; }
+		if (NewNotes) { std::vector<rally::CallNote> N; double End = 0; std::string First; { FScopeLock L(&Gate); NewNotes = false; for (const rally::Note& Q : Stage->Notes) N.push_back({ Q.S, Q.End, Q.Dir, NoteText(Q.Text) }); End = Stage->FinishS; if (Stage->Timed()) First = "average " + std::to_string(Fast(Stage->CastAt(Stage->StartS + 1))); } Mate->Use(N, End); if (!First.empty()) Mate->Prepare({ { 0, First } }); bVoiceTold = false; }
     if (!bVoiceTold && !NewNotes && Mate->Ready()) { bVoiceTold = true; UE_LOG(LogTemp, Display, TEXT("Co-driver: %d calls ready, %d phrases by the Windows voice"), (int)Mate->Calls().size(), Mate->Spoken()); }
 		while (Done < Now)
 		{
@@ -279,6 +280,7 @@ TArray<FRallySim::FRow> FRallySim::Rows() const
 			const bool bForce = Input && Input->ForceOn(); R.Add({ TEXT("Force feedback"), bForce ? TEXT("On") : TEXT("Off") }); R.Last().Do = DoSwitch; R.Last().Now = bForce;
 			Bar(TEXT("Force feedback strength"), Pc(Cfg.FfbGain) + (bForce ? TEXT("") : TEXT(", off")), Cfg.FfbGain / 1.5f); Bar(TEXT("Wheel rotation"), FString::Printf(TEXT("%d\u00b0"), (int32)Cfg.WheelDegrees), (Cfg.WheelDegrees - 180) / 1260.f);
 			Bar(TEXT("Field of view"), FString::Printf(TEXT("%.0f\u00b0"), (float)Cfg.FovDegrees), (Cfg.FovDegrees - 20) / 70); Bar(TEXT("Game volume"), Pc(Cfg.Volume), Cfg.Volume); Bar(TEXT("Music volume"), Pc(Cfg.MusicVolume), Cfg.MusicVolume);
+			{ FRow Q; Q.Name = TEXT("Speed and distance"); Q.Options = { TEXT("Kilometres"), TEXT("Miles") }; Q.Now = Cfg.Miles ? 1 : 0; Q.Value = Q.Options[Q.Now]; R.Add(MoveTemp(Q)); }
 		}
 		if (Tab == 4)
 		{
@@ -335,13 +337,13 @@ FRallySim::FBrief FRallySim::Brief() const
 {
 	FBrief B; if (!Stage) return B; const RStage& St = *Stage; const bool bSnow = Map == 2; auto Plural = [](int32 N, const TCHAR* One, const TCHAR* Many) { return FString::Printf(TEXT("%d %s"), N, N == 1 ? One : Many); };
 	static const TCHAR* const Ground[RStage::Maps] = { TEXT("Gravel"), TEXT("Tarmac"), TEXT("Snow"), TEXT("Mixed"), TEXT("Tarmac"), TEXT("Gravel, sand"), TEXT("Tarmac, gravel") };
-	B.Facts.Add({ TEXT("Surface"), Ground[Map] }); B.Facts.Add({ TEXT("Length"), FString::Printf(TEXT("%.1f km"), (St.FinishS - St.StartS) / 1000) });
+	B.Facts.Add({ TEXT("Surface"), Ground[Map] }); B.Facts.Add({ TEXT("Length"), Long(St.FinishS - St.StartS) });
 	if (!St.Timed()) { B.Lines.Add(TEXT("A straight practice strip without a clock. It has one kind of bump after the other, so you can set up your wheel and your shakers.")); return B; }
 	const int32 Secs = FMath::RoundToInt(rally::Tsd(St).Ideal(St.FinishS)); B.Facts.Add({ TEXT("Time"), FString::Printf(TEXT("%d:%02d"), Secs / 60, Secs % 60) });
 	int32 Lo = 999, Hi = 0, Slow = 0, Bends = 0, Least = 6, Jumps = 0; for (const rally::Cast& C : St.Casts) { Lo = FMath::Min(Lo, C.Kmh); Hi = FMath::Max(Hi, C.Kmh); } for (const rally::Note& N : St.Notes) if (N.Dir != 0) { Bends++; Slow += N.Severity <= 4; Least = FMath::Min(Least, N.Severity); }
 	bool bHas[16] = {}; for (const rally::Feat& F : St.Feats) { bHas[(int32)F.Kind] = true; if (F.Kind == rally::FK::Jump) Jumps++; }
-	B.Facts.Add({ TEXT("Average"), FString::Printf(TEXT("%d-%d km/h"), Lo, Hi) }); B.Facts.Add({ TEXT("Bends"), FString::FromInt(Bends) }); B.Facts.Add({ TEXT("Jumps"), FString::FromInt(Jumps) });
-	static const TCHAR* const Feel[RStage::Maps] = { TEXT("Forest road on loose gravel. The car slides early, so slow down before the bend and not in it."), TEXT("Mountain road on tarmac. Plenty of grip, so you can brake late and carry speed."), TEXT("Forest road on packed snow. Brake early, steer gently and let the car slide."), TEXT("Gravel, tarmac and snow on one stage, with a kilometre where each blends into the next. The grip keeps changing."), TEXT(""), TEXT("Wide open desert on gravel, with long straights and sand blown across the road."), TEXT("A climb to the snow line. Tarmac first, then gravel higher up.") };
+	B.Facts.Add({ TEXT("Average"), FString::Printf(TEXT("%d-%d %s"), Fast(Lo), Fast(Hi), FastUnit()) }); B.Facts.Add({ TEXT("Bends"), FString::FromInt(Bends) }); B.Facts.Add({ TEXT("Jumps"), FString::FromInt(Jumps) });
+	static const TCHAR* const Feel[RStage::Maps] = { TEXT("Forest road on loose gravel. The car slides early, so slow down before the bend and not in it."), TEXT("Mountain road on tarmac. Plenty of grip, so you can brake late and carry speed."), TEXT("Forest road on packed snow. Brake early, steer gently and let the car slide."), TEXT("Gravel, tarmac and snow on one stage, with a long stretch where each blends into the next. The grip keeps changing."), TEXT(""), TEXT("Wide open desert on gravel, with long straights and sand blown across the road."), TEXT("A climb to the snow line. Tarmac first, then gravel higher up.") };
 	B.Lines.Add(Feel[Map]); const TCHAR* const Scale = TEXT(" (1 is the slowest, 6 the fastest)");
 	if (Bends) B.Lines.Add(Slow >= 12 ? FString::Printf(TEXT("Twisty: %d slow bends, the tightest a %d%s."), Slow, Least, Scale) : Slow >= 4 ? FString::Printf(TEXT("A flowing road with %s, the tightest a %d%s."), *Plural(Slow, TEXT("slow bend"), TEXT("slow bends")), Least, Scale) : FString::Printf(TEXT("Fast and open: %s, the tightest a %d%s."), *Plural(Bends, TEXT("bend"), TEXT("bends")), Least, Scale));
 	TArray<FString> W; auto Has = [&](rally::FK K, const TCHAR* T) { if (bHas[(int32)K]) W.Add(T); }; Has(rally::FK::Jump, TEXT("jumps")); Has(rally::FK::Ice, TEXT("ice patches")); Has(rally::FK::Sand, TEXT("blown sand")); Has(rally::FK::LooseGravel, TEXT("loose gravel")); Has(rally::FK::Potholes, TEXT("potholes")); Has(rally::FK::Washboard, TEXT("washboard")); Has(rally::FK::Stones, TEXT("stones")); Has(rally::FK::Cobbles, TEXT("cobbles"));
@@ -531,7 +533,7 @@ void FRallySim::ResetDefaults()
 	SureReset = 0;
 	if (Tab == 5) { const rally::SettingsData D; Cfg.Vr = D.Vr; Cfg.VrLevel = D.VrLevel; Cfg.VrQuality = D.VrQuality; Cfg.VrSharp = D.VrSharp; if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
 	if (Tab == 4) { const rally::SettingsData D; Cfg.PadSteer = D.PadSteer; Cfg.PadRumble = D.PadRumble; if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
-	if (Tab == 3) { const rally::SettingsData D; Cfg.FfbGain = D.FfbGain; Cfg.WheelDegrees = D.WheelDegrees; Cfg.FovDegrees = D.FovDegrees; Cfg.Volume = D.Volume; Cfg.MusicVolume = D.MusicVolume; if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
+	if (Tab == 3) { const rally::SettingsData D; Cfg.FfbGain = D.FfbGain; Cfg.WheelDegrees = D.WheelDegrees; Cfg.FovDegrees = D.FovDegrees; Cfg.Volume = D.Volume; Cfg.MusicVolume = D.MusicVolume; UseMiles(D.Miles); if (!Testing) Cfg.Save(); Note = TEXT("The options are back to their defaults."); return; }
 	// Every key as it came, and no shortcuts on the wheel. What it takes to drive stays: there is no default for somebody's wheel and pedals.
 	for (int32 I = 0; I < KeyNow.Num(); I++) KeyNow[I] = Actions()[I].Key; for (const FAction& Q : Actions()) if (Q.Wheel && Q.Tab != 0) Input->Clear(Q.Wheel); KeepKeys(); Note = TEXT("The controls are back to their defaults.");
 }
@@ -541,6 +543,8 @@ void FRallySim::ClearCell()
 	if (Col == 0 && Q.Key.IsValid()) { KeyNow[R[Row].Act] = FKey(); KeepKeys(); Note = FString::Printf(TEXT("%s has no key now."), Q.Name); } else if (Q.Wheel) { Input->Clear(Q.Wheel); Note = FString::Printf(TEXT("%s is off the wheel now."), Q.Name); }
 }
 void FRallySim::OpenControls(bool bOpen) { bControls = bOpen; Listen = -1; SureReset = 0; Note.Reset(); Row = bOpen ? 0 : Mode == ERallyMode::Pause ? 3 : RowOf(DoControls); if (bOpen) Tab = Col = 0; }
+/// The co-driver learns the average speeds again, in the other unit.
+void FRallySim::UseMiles(bool bOn) { if (Cfg.Miles == bOn) return; FScopeLock L(&Gate); Cfg.Miles = bOn; if (Stage) NewNotes = true; }
 void FRallySim::Adjust(int32 InRow, int32 Dir)
 {
 	if (Tab == 4) { if (InRow == 1) Cfg.PadSteer = FMath::Clamp(Cfg.PadSteer + Dir * .1f, .5f, 1.5f); if (InRow == 2) Cfg.PadRumble = FMath::Clamp(Cfg.PadRumble + Dir * .1f, 0.f, 1.f); if (!Testing) Cfg.Save(); return; }
@@ -558,6 +562,7 @@ void FRallySim::Adjust(int32 InRow, int32 Dir)
 	case 4: Act(Dir > 0 ? "fovup" : "fovdown"); break;
 	case 5: Act(Dir > 0 ? "volup" : "voldown"); break;
 	case 6: Act(Dir > 0 ? "musicup" : "musicdown"); break;
+	case 7: UseMiles(Dir > 0); if (!Testing) Cfg.Save(); break;
 	default: return;
 	}
 	ToastAt = -100;                                  // the row itself shows the new value
@@ -571,10 +576,10 @@ FString FRallySim::ControlHelp() const
 		return T + (T.IsEmpty() ? TEXT("") : TEXT("  ")) + TEXT("Enter changes it, Delete clears it.");
 	}
 	if (Row == 0) return TEXT("Left and Right change the section.");
-	if (R[Row].Do == DoReset) return Tab == 5 ? TEXT("These options as they were at first. Buttons stay.") : Tab == 4 ? TEXT("Steering and vibration as they were at first.") : Tab == 3 ? TEXT("Strength, rotation, view and volumes as they were at first.") : TEXT("All keys as they were at first, and no shortcuts on the wheel."); if (R[Row].Do == DoSetup) return TEXT("Move each control when asked. Backspace skips one.");
+	if (R[Row].Do == DoReset) return Tab == 5 ? TEXT("These options as they were at first. Buttons stay.") : Tab == 4 ? TEXT("Steering and vibration as they were at first.") : Tab == 3 ? TEXT("Strength, rotation, view, volumes and units as they were at first.") : TEXT("All keys as they were at first, and no shortcuts on the wheel."); if (R[Row].Do == DoSetup) return TEXT("Move each control when asked. Backspace skips one.");
 	if (Tab == 5) return Row == 1 ? TEXT("Looks for a headset when the game starts. Wheel, pedals and controller work as always.") : Row == 2 ? TEXT("The view stays level while the car pitches and rolls. Easier on the stomach.") : Row == 3 ? TEXT("Turn this down first if the picture in the headset stutters.") : Row == 4 ? TEXT("Lower is faster, higher is clearer.") : TEXT("");
 	if (Tab == 4) return Row == 1 ? TEXT("How far the stick turns the wheels when the car is fast. Lower is calmer.") : Row == 2 ? TEXT("Bumps, sliding tyres and crashes, felt in the controller.") : TEXT("");
-	if (Tab == 3) switch (Row) { case 1: { const std::string T = Input ? Input->ForceStatus() : ""; return T == "off" ? FString(TEXT("The game remembers this. Hands off the wheel for a moment when you turn it on.")) : FString(TEXT("Now: ")) + UTF8_TO_TCHAR(T.c_str()) + TEXT("."); } case 2: return TEXT("Start low and turn it up. Strong forces can hurt your hands."); case 3: return TEXT("Set this to the same as in your wheel's own software."); case 4: return TEXT("How wide the picture from the car is."); default: break; }
+	if (Tab == 3) switch (Row) { case 1: { const std::string T = Input ? Input->ForceStatus() : ""; return T == "off" ? FString(TEXT("The game remembers this. Hands off the wheel for a moment when you turn it on.")) : FString(TEXT("Now: ")) + UTF8_TO_TCHAR(T.c_str()) + TEXT("."); } case 2: return TEXT("Start low and turn it up. Strong forces can hurt your hands."); case 3: return TEXT("Set this to the same as in your wheel's own software."); case 4: return TEXT("How wide the picture from the car is."); case 7: return TEXT("For the screen, the car's dials, the co-driver and the cat dashboard."); default: break; }
 	return TEXT("");
 }
 

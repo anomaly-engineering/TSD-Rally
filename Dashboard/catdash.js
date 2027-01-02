@@ -47,7 +47,7 @@ Math.__tsc = (function () {
     if (k < 45) return w('', '', 'MIXED', ROAD[Math.floor((k - 36) / 3)] + ' + ' + ROAD[(k - 36) % 3]);
     if (k < 48) return w('ONTO', '', ROAD[k - 45]);
     if (k === 48) return w('', '', 'FINISH');
-    if (k < 76) return w('AVERAGE', '' + ((k - 49) * 5 + 30), '', 'NEW TARGET');
+    if (k < 76) return w('AVERAGE', '' + Math.round(((k - 49) * 5 + 30) * (C.mi ? 0.621371 : 1)), '', 'NEW TARGET');
     return w('', '', 'NOTE');
   };
   C.line = function (c) {
@@ -64,15 +64,20 @@ Math.__tsc = (function () {
     if (k >= 36 && k < 45) return 'mixed ' + (ROAD[Math.floor((k - 36) / 3)] + ' and ' + ROAD[(k - 36) % 3]).toLowerCase();
     return C.line(c).toLowerCase();
   };
+  // Miles instead of kilometres: the game puts 3 litres more in the tank. Remembered from the last look at the speed, so the other texts need not listen to the tank
+  C.miles = function (tank) { return C.mi = Number(tank) >= 32.9 && Number(tank) < 36; };
+  C.speed = function (kmh, tank) { return '' + Math.round((Number(kmh) || 0) * (C.miles(tank) ? 0.621371 : 1)); };
+  C.short = function (d) { if (C.mi) d *= 1.093613; return (d < 100 ? Math.round(d / 5) * 5 : Math.round(d / 10) * 10) + (C.mi ? ' yd' : ' m'); };
+  C.long = function (d) { return C.mi ? (d / 1609.344).toFixed(1) + ' mi' : (d / 1000).toFixed(1) + ' km'; };
   // Metres to the note. The place wraps every 16384 m
   C.dist = function (c, pos) { return ((C.place(c) - (Number(pos) || 0) + 8192 + 16384) % 16384) - 8192; };
   C.far = function (c, pos) {
     if (C.kind(c) < 1) { C.d = 9999; return ''; }
     var d = C.d = C.dist(c, pos);
-    return d < 5 ? 'NOW' : d < 100 ? Math.round(d / 5) * 5 + ' m' : d < 1000 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km';
+    return d < 5 ? 'NOW' : d < 1000 ? C.short(d) : C.long(d);
   };
   C.near = function (c, pos, limit) { return C.kind(c) > 0 && C.dist(c, pos) <= limit ? C.tint(c) : '#33407F'; };
-  C.gap = function (a, b) { if (C.kind(a) < 1 || C.kind(b) < 1) return ''; var d = (C.place(b) - C.place(a) + 16384) % 16384; return d < 1000 ? '+' + (d < 100 ? d : Math.round(d / 10) * 10) + ' m' : '+' + (d / 1000).toFixed(1) + ' km'; };
+  C.gap = function (a, b) { if (C.kind(a) < 1 || C.kind(b) < 1) return ''; var d = (C.place(b) - C.place(a) + 16384) % 16384; return d < 1000 ? '+' + (d < 100 && !C.mi ? d + ' m' : C.short(d)) : '+' + C.long(d); };
   // Far away the cat relaxes. Uses the distance last worked out for the screen, so it need not listen to every metre
   C.mood = function (c) {
     var k = C.kind(c), b = C.bend(c);
@@ -93,11 +98,11 @@ Math.__tsc = (function () {
     t = C.spoken(a, false); t = t.charAt(0).toUpperCase() + t.slice(1);
     return [t, C.ok(b) && (b & 128) ? C.spoken(b, true) : C.quip(a)];
   };
-  // Early or late, and the average to keep, hidden in the fuel level: 30 litres and a bit
-  C.time = function (tank, c) { var u = C.ok(c) ? Math.round((Number(tank) - 30) * 1e5) : 0; return u >= 1000 && u < 251000 ? { kmh: Math.floor(u / 1000), late: (u % 1000 - 500) / 10 } : null; };
+  // Early or late, and the average to keep, hidden in the fuel level: 30 litres and a bit, 33 for miles
+  C.time = function (tank, c) { var u = C.ok(c) ? Math.round((Number(tank) - (C.miles(tank) ? 33 : 30)) * 1e5) : 0; return u >= 1000 && u < 251000 ? { kmh: Math.floor(u / 1000), late: (u % 1000 - 500) / 10 } : null; };
   C.drift = function (tank, c) { var t = C.time(tank, c); return t ? Math.max(-5, Math.min(5, t.late)) : 0; };
   C.timing = function (tank, c) { var t = C.time(tank, c); return !t ? '' : Math.abs(t.late) < 0.25 ? 'ON TIME' : (Math.abs(t.late) > 49.8 ? 'OVER 50' : Math.abs(t.late).toFixed(1)) + (t.late > 0 ? ' s LATE' : ' s EARLY'); };
   C.timeTint = function (tank, c) { var t = C.time(tank, c), o = t ? Math.abs(t.late) : 0; return o < 1 ? '#35C46A' : o < 3 ? '#FFB020' : '#FF4438'; };
-  C.target = function (tank, c) { var t = C.time(tank, c); return t ? 'KEEP ' + t.kmh : ''; };
+  C.target = function (tank, c) { var t = C.time(tank, c); return t ? 'KEEP ' + Math.round(t.kmh * (C.mi ? 0.621371 : 1)) : ''; };
   return C;
 })();

@@ -40,7 +40,7 @@ FRallyFilm::FRallyFilm(ARallyGame& Game) : G(Game), Busy(std::make_shared<std::a
 	// Building a road takes longest, so all shots on one road are taken together.
 	Shots.StableSort([](const FShot& A, const FShot& B) { return A.Map != B.Map ? A.Map < B.Map : A.Seed != B.Seed ? A.Seed < B.Seed : A.Level != B.Level ? A.Level < B.Level : A.Rain != B.Rain ? A.Rain < B.Rain : A.Hour < B.Hour; });
 	FApp::SetFixedDeltaTime(1.0 / Fps); FApp::SetUseFixedTimeStep(true); FRallySim& Sim = *G.Sim; T = Sim.FilmDone + .01; Sim.FilmTime = T;
-	Sim.AutoDrive = true; Sim.Cfg.DamageLevel = 0; Sim.Cfg.Computer = true; Sim.Cfg.Music = false; Sim.Cfg.AutoGearbox = true; Sim.Cfg.Drive = 0; Sim.Cfg.Volume = .8f; Sim.MakeSound(Rate); Sound = Sim.Sound;
+	Sim.AutoDrive = true; Sim.Cfg.DamageLevel = 0; Sim.Cfg.Computer = true; Sim.Cfg.Miles = false; Sim.Cfg.Music = false; Sim.Cfg.AutoGearbox = true; Sim.Cfg.Drive = 0; Sim.Cfg.Volume = .8f; Sim.MakeSound(Rate); Sound = Sim.Sound;
 	auto Set = [](const TCHAR* Name, float V) { if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name)) C->Set(V, ECVF_SetByCode); };
 	Set(TEXT("r.MotionBlurQuality"), 4); Set(TEXT("r.DepthOfFieldQuality"), 4); Set(TEXT("r.ViewDistanceScale"), 2);
 	Grab = UGameViewportClient::OnScreenshotCaptured().AddRaw(this, &FRallyFilm::Took); UE_LOG(LogRallyFilm, Display, TEXT("Filming %d shots at %d frames a second into %s"), Shots.Num(), Fps, *Out);

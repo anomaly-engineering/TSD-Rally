@@ -44,7 +44,7 @@ struct DashNotes
         while (found < 2) *to[found++] = Pack(0, false, None);
     }
 
-    /// Litres "in the tank": 30 and a bit. The bit holds the average to keep and how late the car is, in tenths of a second. Exactly 30 when nothing is timed.
-    static float Tank(bool timed, int kmh, double late) { return timed ? 30 + (float)((Clampi(kmh, 1, 250) * 1000 + Clampi((int)std::nearbyint(late * 10) + 500, 0, 999)) * 1e-5) : 30; }
+    /// Litres "in the tank": 30 and a bit. The bit holds the average to keep and how late the car is, in tenths of a second. Exactly 30 when nothing is timed. 3 more when the player reads miles.
+    static float Tank(bool timed, int kmh, double late, bool miles = false) { return (float)(30 + (miles ? 3 : 0) + (timed ? (Clampi(kmh, 1, 250) * 1000 + Clampi((int)std::nearbyint(late * 10) + 500, 0, 999)) * 1e-5 : 0)); }
 };
 }

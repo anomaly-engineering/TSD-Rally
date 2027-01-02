@@ -70,7 +70,16 @@ Fn F; float3 p=float3(LP.y,LP.z,-LP.x)*.01, q=normalize(float3(LN.y,LN.z,-LN.x))
 float gF=max(length(ddx(p)),length(ddy(p)));
 """
 
-BODY = HEAD + DIRT_HEAD + r"""
+# The speedometer's label. "km/h" is part of the cabin's mesh; for miles (Unit.x: set of instruments + 1, Unit.y: stretch of the cabin) it sinks behind the face, and the face draws "mph" in its place.
+UNITS = "static const float3 UN[6]={float3(.080,-.02116,.0072),float3(-.104,-.01997,.0072),float3(-.082,-.0375,.0082),float3(0,-.02328,.0072),float3(.052,-.0290,.0062),float3(0,-.031,.0072)}; // middle and size, as in interior.py; the last one is the second label of set 0\n"
+SINK = UNITS + "if(Unit.x>.5&&(int)floor(V1.x)==11&&P.x>24&&P.x<31){ int st=(int)(Unit.x-.5); float2 u=float2(P.y*.01+.36,(P.z*.01-.440)/Unit.y); for(int k=0;k<(st==0?2:1);k++){ float3 a=UN[k==1?5:st]; if(abs(u.x-a.x)<a.z*1.10&&abs(u.y-a.y)<a.z*.46) return float3(2,0,0); } }\n"
+MPH = r"""
+struct Mp { float st(float2 q,float x,float a,float b){ return length(float2(q.x-x,q.y-clamp(q.y,a,b))); } float ar(float2 q,float x){ q-=float2(x+.31,.69); return q.y>0?abs(length(q)-.31):9; }
+ float d(float2 q){ float o=min(min(st(q,0,0,1),st(q,.62,0,.69)),min(st(q,1.24,0,.69),min(ar(q,0),ar(q,.62)))); o=min(o,min(st(q,1.72,-.45,1),abs(length(q-float2(2.16,.50))-.44))); return min(o,min(st(q,3.02,0,1.45),min(st(q,3.64,0,.69),ar(q,3.02)))); } };
+Mp MP;
+"""
+
+BODY = HEAD + DIRT_HEAD + MPH + UNITS + r"""
 float3 al=VC.rgb; float ro=U0.x, me=U0.y, ao=lerp(.25,1,VA); float3 em=0, b=0; float coat=0, side=F.ss(.545,.56,abs(q.x)); bool body=id==1||id==8||id==10||id==14;
 #define NEAR(size) saturate(1.6-gF*3.2/(size))
 if(body){
@@ -107,6 +116,7 @@ else if(id==4){ // instruments; the measures are those in cars/auto/interior.py 
   em+=(hot?float3(.20,.015,.01):float3(.030,.050,.060))*in1*step(t,v)*step(.0350,r)*step(r,.0362); // a thin arc follows the needle
   float an=-2.2+4.4*v; float2 dir=float2(sin(an),cos(an)); float al1=dot(d,dir), of=abs(d.x*dir.y-d.y*dir.x); em=lerp(em,float3(.42,.050,.010),LN(of,.00115*(1.15-.6*saturate(al1/.042)))*step(-.004,al1)*step(al1,.0405));
   em+=float3(.0030,.0034,.0040)*step(r,.0450)*(1-r/.06); }
+ if(Unit.x>.5) for(int un=0;un<(st==0?2:1);un++){ float3 a=UN[un==1?5:st]; float xh=a.z*.50; em+=float3(.10,.105,.11)*F.ss(.095+gF/xh*.8,max(0,.095-gF/xh*.8),MP.d((u-a.xy)/xh+float2(1.82,.62))); }
  // revs as a bar: lying in the glass and race sets, upright in the square one
  if(st>=2){ static const float4 BR[3]={float4(-.130,.130,.0225,.0330),float4(-.034,.036,-.1160,-.1000),float4(-.0720,.0720,.0165,.0265)}; float4 br=BR[st-2]; float2 q=st==3?u.yx:u; float t=(q.x-br.x)/(br.y-br.x), c=(q.y-br.z)/(br.w-br.z);
   if(t>0&&t<1&&c>0&&c<1){ bool hot=t*8>RedAt; float on=step(t,saturate(Tach/8)), seg=step(.14,frac(t*(st==3?24:40))); em+=(hot?float3(.34,.020,.012):st==4?float3(.03,.22,.05):st==3?float3(.30,.115,.012):float3(.05,.15,.24))*seg*(on*.97+.05); } }
@@ -184,7 +194,9 @@ def body():
         ap = node(m, unreal.MaterialExpressionAppendVector, -1600, 2700 + i * 200)
         link(q, "", ap, "A"), link(q, "A", ap, "B")
         ins.append((n, ap, ""))
-    dent = dents(m, custom)
+    unit = node(m, unreal.MaterialExpressionVectorParameter, -3300, 0, parameter_name="Unit", default_value=unreal.LinearColor(0, 1, 0, 0))
+    ins += [("Unit", unit, "")]
+    dent = dents(m, custom, more=(SINK, [("V1", node(m, unreal.MaterialExpressionTextureCoordinate, -3300, 200, coordinate_index=1), ""), ("Unit", unit, "")]))
     c = custom(m, -500, 0, BODY, ins, [("Rgh", F1), ("Met", F1), ("Occ", F1), ("Emi", F3), ("Cot", F1), ("Bmp", F3), ("Spc", F1)], F3)
     M.connect_material_property(c, "", P.MP_BASE_COLOR)
     for pin, prop in (("Rgh", P.MP_ROUGHNESS), ("Met", P.MP_METALLIC), ("Occ", P.MP_AMBIENT_OCCLUSION), ("Emi", P.MP_EMISSIVE_COLOR), ("Cot", P.MP_CUSTOM_DATA0), ("Spc", P.MP_SPECULAR)):

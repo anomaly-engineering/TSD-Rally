@@ -20,7 +20,6 @@ FString Str(const char* S) { return UTF8_TO_TCHAR(S); }
 FString Str(const std::string& S) { return UTF8_TO_TCHAR(S.c_str()); }
 FString Points(double P) { return FString::Printf(TEXT("%.1f"), P); }
 FString Nth(int32 N) { return FString::FromInt(N) + (N == 1 ? TEXT("st") : N == 2 ? TEXT("nd") : N == 3 ? TEXT("rd") : TEXT("th")); }
-FString Km(double M) { return M > 0 ? FString::Printf(TEXT("%.1f km"), M / 1000) : FString(TEXT("...")); }
 FString Under2(const rally::Outing& O) { return Str(O.Ground()) + TEXT(", ") + Str(O.Sky()).ToLower() + TEXT(", ") + Str(O.Light()).ToLower(); }
 FString Day(int64 Unix)
 {
@@ -347,7 +346,7 @@ void FRallyEvent::DrawPlan(const FRallyPen& P, const TArray<FButton>& All)
 		const rally::Outing& O = E.Stages[I]; const bool bDone = I < E.At(), bNext = I == E.At() && Event(); const float Cy = Y + Rh / 2; P.Plate(X, Y, Wd, Rh, 14 * U, Card); if (bNext) P.Rim(X, Y, Wd, Rh, 14 * U, 3 * U, Amber);
 		P.Plate(X + 9 * U, Y + 9 * U, Rh - 18 * U, Rh - 18 * U, 10 * U, bNext ? Amber : Tile); P.TextM(FString::FromInt(I + 1), X + Rh / 2, Cy, 30, bNext ? Ink : bDone ? Dim : White, .5f); P.TextM(Str(RStage::MapName(O.Map)), X + 82 * U, Cy, 31, bDone ? Dim : White); P.TextM(Str(O.Ground()), X + 290 * U, Cy, 27, Soft, 0, FRallyPen::Plain);
 		SkyIcon(P, O, X + 502 * U, Cy - 15 * U, 30 * U, Blue); P.TextM(Str(O.Sky()), X + 542 * U, Cy, 27, Soft, 0, FRallyPen::Plain); LightIcon(P, O.Hour, X + 668 * U, Cy - 15 * U, 30 * U, O.Hour == 2 ? Soft : Amber, FLinearColor(.020f, .026f, .037f)); P.TextM(Str(O.Light()), X + 710 * U, Cy, 27, Soft, 0, FRallyPen::Plain);
-		P.TextM(Km(O.Length), X + 880 * U, Cy, 28, Soft, 1); if (bDone) { const auto& R = E.Done[I]; P.TextM(R.Retired ? FString(TEXT("Retired")) : Points(R.Points) + TEXT(" pts"), X + Wd - 20 * U, Cy, 30, R.Retired ? Dim : White, 1); } else if (bNext) P.TextM(TEXT("Next"), X + Wd - 20 * U, Cy, 28, Amber, 1);
+		P.TextM(O.Length > 0 ? Sim.Long(O.Length) : FString(TEXT("...")), X + 880 * U, Cy, 28, Soft, 1); if (bDone) { const auto& R = E.Done[I]; P.TextM(R.Retired ? FString(TEXT("Retired")) : Points(R.Points) + TEXT(" pts"), X + Wd - 20 * U, Cy, 30, R.Retired ? Dim : White, 1); } else if (bNext) P.TextM(TEXT("Next"), X + Wd - 20 * U, Cy, 28, Amber, 1);
 	}
 	Y += 10 * U; const float Ht = 58 * U, Gap = 8 * U, Half = (Wd - Gap) / 2;
 	if (Event()) { for (int32 I = 0; I < All.Num(); I++, Y += Ht + Gap) Button(P, All, I, X, Y, Half, Ht); }
